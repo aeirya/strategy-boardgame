@@ -15,9 +15,9 @@ describe("planning order drafts", () => {
     expect(canUseOrder(removeOrder(placed, "a").orders, { kind: "advance", special: true }, 3)).toBe(true);
   });
 
-  it("moves and replaces using one draft mutation", () => {
+  it("swaps two tokens using one draft mutation", () => {
     const start = { orders: { a: { kind: "advance" as const }, b: { kind: "disrupt" as const } }, positions: {} };
-    expect(moveOrder(start, "a", "b").orders).toEqual({ b: { kind: "advance" } });
+    expect(moveOrder(start, "a", "b").orders).toEqual({ a: { kind: "disrupt" }, b: { kind: "advance" } });
   });
 
   it("undoes and redoes placement, replacement, move, and clear snapshots", () => {

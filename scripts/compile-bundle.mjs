@@ -140,6 +140,14 @@ for (const player of players) {
   }
 }
 
+for (const field of ["minPlayers", "maxPlayers", "initialResource", "initialCapacity", "initialThreat", "scoreTarget", "maxRounds"]) {
+  if (!Number.isInteger(manifest.rules?.[field]) || manifest.rules[field] < 0) fail(`rules.${field} must be a non-negative whole number.`);
+}
+for (const [unit, cost] of Object.entries(manifest.rules.recruitCosts ?? {})) {
+  if (!["infantry", "cavalry", "artillery"].includes(unit)) fail(`rules.recruitCosts has unsupported unit ${unit}.`);
+  if (!Number.isInteger(cost) || cost < 0) fail(`rules.recruitCosts.${unit} must be a non-negative whole number.`);
+}
+
 const scenario = manifest.testScenario;
 if (scenario) {
   for (const field of ["attackerFrom", "defenderArea", "supportArea"]) {

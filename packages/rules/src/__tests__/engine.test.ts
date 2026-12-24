@@ -158,7 +158,7 @@ describe("rules engine", () => {
     state = run(state, { type: "revealOrders", playerId: "p1" });
     expect(state.phase).toBe("advance");
     expect(state.pending).toEqual({ type: "advance", playerKey: "adur" });
-    expect(state.log).toContain("No disrupt orders remain; advancing to advance.");
+    expect(state.log).toContain("No disrupt orders remain; advance begins.");
   });
 
   it("skips gather when no gather orders exist", () => {
@@ -176,7 +176,7 @@ describe("rules engine", () => {
     state = run(state, { type: "skipAdvance", playerId: "p2" });
     state = run(state, { type: "skipAdvance", playerId: "p3" });
     expect(state.phase).toBe("planning");
-    expect(state.log).toContain("No gather resource orders remain; advancing to cleanup.");
+    expect(state.log).toContain("No gather orders remain; cleanup begins.");
   });
 
   it("skips advance when no advance orders exist", () => {
@@ -192,7 +192,7 @@ describe("rules engine", () => {
     state = run(state, { type: "revealOrders", playerId: "p1" });
     expect(state.phase).toBe("gather");
     expect(state.pending).toEqual({ type: "gather", playerKey: "adur" });
-    expect(state.log).toContain("No advance orders remain; advancing to gather.");
+    expect(state.log).toContain("No advance orders remain; gather begins.");
   });
 
   it("never auto-skips planning", () => {
@@ -205,16 +205,13 @@ describe("rules engine", () => {
   it("exposes pure legal-action helpers for the UI", () => {
     let state = startedGame();
     expect(getLegalOrderPlacements(state, "p1").map((placement) => placement.area).sort()).toEqual(["adurGate", "westernSea"].sort());
-    state = placeAllOrders(state, {
-      adur: { kind: "disrupt" },
-      mihr: { kind: "advance" },
-      wahram: { kind: "advance" },
-      anahid: { kind: "advance" },
-      xwarrah: { kind: "advance" },
-      tishtar: { kind: "advance" }
-    });
+    state = run(state, { type: "placeOrders", playerId: "p1", orders: legalOrders(state, "adur", { kind: "disrupt" }) });
+    state = run(state, { type: "placeOrders", playerId: "p2", orders: { mihrCourt: { kind: "advance" }, northernSea: { kind: "support" } } });
+    state = run(state, { type: "placeOrders", playerId: "p3", orders: legalOrders(state, "wahram") });
+    state = { ...state, units: { ...state.units, whitePass: [{ playerKey: "mihr", type: "infantry" }] }, orders: { ...state.orders, whitePass: { kind: "gather" } } };
     state = run(state, { type: "revealOrders", playerId: "p1" });
-    expect(getLegalDisruptActions(state, "p1").map((action) => action.from).sort()).toEqual(["adurGate", "westernSea"].sort());
+    // Only enemy orders are targets, never the player's own neighbouring orders.
+    expect(getLegalDisruptActions(state, "p1").find((action) => action.from === "adurGate")?.targets).toEqual(["whitePass"]);
     state = run(state, { type: "skipDisrupt", playerId: "p1" });
     expect(getLegalAdvanceActions(state, "p2").length).toBeGreaterThan(0);
   });
@@ -380,19 +377,19 @@ describe("rules engine", () => {
       },
       units: {
         ...base.units,
-        adurGate: [
-          { playerKey: "adur", type: "infantry" },
-          { playerKey: "adur", type: "infantry" },
-          { playerKey: "adur", type: "infantry" }
-        ],
+        adurGate: [{ playerKey: "adur", type: "infantry" }],
         tishtarTower: [{ playerKey: "adur", type: "infantry" }, { playerKey: "adur", type: "infantry" }],
         covenantFields: [{ playerKey: "adur", type: "infantry" }, { playerKey: "adur", type: "infantry" }],
-        whitePass: []
+        whitePass: [{ playerKey: "adur", type: "infantry" }]
       },
       orders: { adurGate: { kind: "advance" } }
     };
 
-    expect(() => decide(state, { type: "advance", playerId: "p1", from: "adurGate", moves: [{ to: "whitePass", units: ["infantry", "infantry"] }] })).toThrow(/capacity/i);
+    expect(() => decide(state, { type: "advance", playerId: "p1", from: "adurGate", moves: [{ to: "whitePass", units: ["infantry"] }] })).toThrow(/army limit/i);
+
+    // A player already over the limit may still make moves that do not worsen it.
+    const over: GameState = { ...state, units: { ...state.units, adurGate: Array.from({ length: 4 }, () => ({ playerKey: "adur", type: "infantry" as const })), whitePass: [] } };
+    expect(() => decide(over, { type: "advance", playerId: "p1", from: "adurGate", moves: [{ to: "whitePass", units: ["infantry"] }] })).not.toThrow();
   });
 
   it("allows one advance order to split units among adjacent friendly and empty areas", () => {

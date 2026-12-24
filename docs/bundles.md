@@ -17,9 +17,11 @@ A bundle may also define small optional gameplay variants under `rules.modes`. A
 
 The bundled Ērān example includes `three-houses`, a compact three-player prototype using only infantry/cavalry and the existing advance/defend mechanics presented as **March** and **Hold**.
 
+`rules.recruitCosts` is optional. It maps unit types to a price in the bundle's resource, for example `{ "infantry": 2, "cavalry": 4 }`. With it, a player resolving a gather order on a land area with an objective may recruit one listed unit there instead of collecting. Without it, gathering only collects resources.
+
 ## `players.json`
 
-Defines configured player identities and their presentation data, starting units, and combat cards.
+Defines configured player identities and their presentation data, starting units, and combat cards. A card's ability text is shown to players, so leave it out when the card only adds strength.
 
 The engine calls these entries **player keys**. A bundle may present them with any setting-specific terminology it wants.
 

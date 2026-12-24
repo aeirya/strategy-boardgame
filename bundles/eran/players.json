@@ -25,50 +25,43 @@
         "id": "adur-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "adur-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "adur-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "adur-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "adur-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "adur-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "adur-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {
@@ -103,50 +96,43 @@
         "id": "mihr-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "mihr-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "mihr-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "mihr-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "mihr-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "mihr-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "mihr-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {
@@ -181,50 +167,43 @@
         "id": "wahram-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "wahram-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "wahram-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "wahram-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "wahram-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "wahram-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "wahram-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {
@@ -259,50 +238,43 @@
         "id": "anahid-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "anahid-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "anahid-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "anahid-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "anahid-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "anahid-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "anahid-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {
@@ -337,50 +309,43 @@
         "id": "xwarrah-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "xwarrah-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "xwarrah-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "xwarrah-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "xwarrah-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "xwarrah-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "xwarrah-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {
@@ -415,50 +380,43 @@
         "id": "tishtar-vanguard",
         "name": "Vanguard",
         "strength": 4,
-        "symbol": "▲",
-        "text": "No ability in the MVP."
+        "symbol": "▲"
       },
       {
         "id": "tishtar-warden",
         "name": "Warden",
         "strength": 3,
-        "symbol": "◆",
-        "text": "No ability in the MVP."
+        "symbol": "◆"
       },
       {
         "id": "tishtar-scout",
         "name": "Scout",
         "strength": 2,
-        "symbol": "◇",
-        "text": "No ability in the MVP."
+        "symbol": "◇"
       },
       {
         "id": "tishtar-envoy",
         "name": "Envoy",
         "strength": 2,
-        "symbol": "●",
-        "text": "No ability in the MVP."
+        "symbol": "●"
       },
       {
         "id": "tishtar-guard",
         "name": "Guard",
         "strength": 1,
-        "symbol": "■",
-        "text": "No ability in the MVP."
+        "symbol": "■"
       },
       {
         "id": "tishtar-rider",
         "name": "Rider",
         "strength": 1,
-        "symbol": "▶",
-        "text": "No ability in the MVP."
+        "symbol": "▶"
       },
       {
         "id": "tishtar-seer",
         "name": "Seer",
         "strength": 0,
-        "symbol": "✦",
-        "text": "No ability in the MVP."
+        "symbol": "✦"
       }
     ],
     "cardStyle": {

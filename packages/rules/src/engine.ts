@@ -10,11 +10,15 @@ import type {
   LegalDisruptAction,
   AdvanceMove,
   Order,
+  OrderKind,
   PendingAction,
   Phase,
+  RecruitableUnit,
   Unit,
   UnitType
 } from "./types.js";
+
+type ActionPhase = "disrupt" | "advance" | "gather";
 
 const unitStrength: Record<Exclude<UnitType, "artillery">, number> = {
   infantry: 1,
@@ -31,6 +35,8 @@ const capacityLimits: Record<number, number[]> = {
   5: [4, 3, 2, 2],
   6: [4, 3, 2, 2, 2]
 };
+
+const orderKinds: OrderKind[] = ["advance", "defend", "support", "disrupt", "gather"];
 
 const orderModifier = (order?: Order): number => {
   if (!order) return 0;
@@ -64,18 +70,19 @@ export function createInitialState(gameId: string, seed = cryptoSafeSeed()): Gam
     log: ["Game created."],
     pending: null,
     combat: null,
+    scoreTarget: gameBundle.rules.scoreTarget,
     winner: null
   };
 }
 
 export function decide(state: GameState, command: Command): Event[] {
-  if (state.winner && command.type !== "join") throw new Error("Game is complete.");
+  if (state.winner && command.type !== "continueCombat") throw new Error("Game is complete.");
 
   switch (command.type) {
     case "join":
       assertPhase(state, "lobby");
       if (state.players.some((player) => player.id === command.playerId)) throw new Error("Player already joined.");
-      if (state.players.some((player) => player.playerKey === command.playerKey)) throw new Error("PlayerKey already taken.");
+      if (state.players.some((player) => player.playerKey === command.playerKey)) throw new Error(`${gameBundle.ui.playerLabel} already taken.`);
       if (!playerKeys.includes(command.playerKey)) throw new Error("Unknown player.");
       if (state.players.length >= gameBundle.rules.maxPlayers) throw new Error("Game is full.");
       return [{
@@ -105,7 +112,7 @@ export function decide(state: GameState, command: Command): Event[] {
       return [
         { type: "gameStarted", playerKeys: activePlayerKeys },
         { type: "scoreUpdated", score: countScore(setupState, activePlayerKeys), winner: null },
-        { type: "phaseChanged", phase: "planning", pending: nextPending(activePlayerKeys, "placeOrders", 0) }
+        { type: "phaseChanged", phase: "planning", pending: nextPlanner(setupState) }
       ];
     }
 
@@ -125,12 +132,10 @@ export function decide(state: GameState, command: Command): Event[] {
       assertPhase(state, "planning");
       if (state.pending?.type !== "placeOrders" || state.pending.playerKey !== player.playerKey) throw new Error("Not this player's order window.");
       validateOrders(state, player.playerKey, command.orders);
-      const active = activePlayerKeys(state);
-      const playerIndex = active.indexOf(player.playerKey);
-      const isLast = playerIndex === active.length - 1;
+      const pending = nextPlanner(state, player.playerKey);
       return [
         { type: "ordersPlaced", playerKey: player.playerKey, orders: command.orders },
-        { type: "phaseChanged", phase: isLast ? "reveal" : "planning", pending: isLast ? null : nextPending(active, "placeOrders", playerIndex + 1) }
+        { type: "phaseChanged", phase: pending ? "planning" : "reveal", pending }
       ];
     }
 
@@ -139,19 +144,19 @@ export function decide(state: GameState, command: Command): Event[] {
       assertPhase(state, "reveal");
       return [
         { type: "ordersRevealed" },
-        ...enterActionPhaseEvents(state, "disrupt", 0)
+        ...enterActionPhaseEvents(state, "disrupt")
       ];
     }
 
     case "skipDisrupt":
-      return advanceAction(state, command.playerId, "disrupt", "advance");
+      return passActionPhase(state, command.playerId, "disrupt");
 
     case "disrupt": {
       const player = requireCurrentAction(state, command.playerId, "disrupt");
       const fromOrder = state.orders[command.from];
       const targetOrder = state.orders[command.target];
       if (!fromOrder || fromOrder.kind !== "disrupt") throw new Error("Source area does not have a disrupt order.");
-      if (!targetOrder || !canDisruptOrder(fromOrder, targetOrder)) throw new Error("Target order cannot be disrupted.");
+      if (!targetOrder || !canDisruptOrder(fromOrder, targetOrder) || !hasEnemyUnits(state, command.target, player.playerKey)) throw new Error("Target order cannot be disrupted.");
       assertOwnOccupiedArea(state, player.playerKey, command.from);
       assertCanDisruptArea(state, command.from, command.target);
       const targetPlayerKey = controllerForArea(state, command.target);
@@ -160,32 +165,32 @@ export function decide(state: GameState, command: Command): Event[] {
         { type: "orderRemoved", area: command.from }
       ];
       if (targetOrder.kind === "gather") {
-        events.push({ type: "resourceAdjusted", playerKey: player.playerKey, amount: 1, reason: "disrupted a gather resource order" });
+        events.push({ type: "resourceAdjusted", playerKey: player.playerKey, amount: 1, reason: "disrupted a gather order" });
         if (targetPlayerKey && targetPlayerKey !== player.playerKey) {
-          events.push({ type: "resourceAdjusted", playerKey: targetPlayerKey, amount: -1, reason: "lost a gather resource order to a disrupt" });
+          events.push({ type: "resourceAdjusted", playerKey: targetPlayerKey, amount: -1, reason: "gather order was disrupted" });
         }
       }
-      events.push(...advanceActionEvents(reduceEvents(state, events), player.playerKey, "disrupt", "advance"));
+      events.push(...advanceActionEvents(reduceEvents(state, events), player.playerKey, "disrupt"));
       return events;
     }
 
     case "skipAdvance":
-      return advanceAction(state, command.playerId, "advance", "gather");
+      return passActionPhase(state, command.playerId, "advance");
 
     case "advance": {
       const player = requireCurrentAction(state, command.playerId, "advance");
       const order = state.orders[command.from];
-      if (!order || order.kind !== "advance") throw new Error("Source area does not have a advance order.");
+      if (!order || order.kind !== "advance") throw new Error("Source area does not have an advance order.");
       assertOwnOccupiedArea(state, player.playerKey, command.from);
       const moves = normalizeAdvanceCommand(command);
       if (moves.length === 0) throw new Error("Advance must move at least one unit.");
       const moving = takeUnits(state.units[command.from] ?? [], player.playerKey, moves.flatMap((move) => move.units));
       const movingByDestination = allocateAdvanceUnits(moving, moves);
       const enemyMoves = movingByDestination.filter((move) => hasEnemyUnits(state, move.to, player.playerKey));
-      if (enemyMoves.length > 1) throw new Error("A advance may enter only one enemy-occupied area.");
+      if (enemyMoves.length > 1) throw new Error("An advance may enter only one enemy-occupied area.");
       for (const move of movingByDestination) {
         assertAdjacent(state, command.from, move.to);
-        assertCanMoveUnits(state, command.from, move.to, player.playerKey, move.units);
+        assertCanMoveUnits(state, command.from, move.to, move.units);
       }
 
       const events: Event[] = movingByDestination.map((move) => ({
@@ -221,10 +226,11 @@ export function decide(state: GameState, command: Command): Event[] {
         });
       }
       const nextState = reduceEvents(state, events);
-      assertCapacityLimit(nextState, player.playerKey);
+      assertCapacityLimit(state, nextState, player.playerKey);
       if (!enemyMove) {
-        events.push({ type: "scoreUpdated", score: countScore(nextState, activePlayerKeys(nextState)), winner: findWinner(nextState) });
-        events.push(...advanceActionEvents(nextState, player.playerKey, "advance", "gather"));
+        const winner = findWinner(nextState);
+        events.push({ type: "scoreUpdated", score: countScore(nextState, activePlayerKeys(nextState)), winner });
+        if (!winner) events.push(...advanceActionEvents(nextState, player.playerKey, "advance"));
       }
       return events;
     }
@@ -255,24 +261,30 @@ export function decide(state: GameState, command: Command): Event[] {
       if (!combat || combat.status !== "revealed") throw new Error("Combat is not ready to continue.");
       if (player.playerKey !== combat.attacker && player.playerKey !== combat.defender) throw new Error("This player is not in the combat.");
       const events: Event[] = [{ type: "combatEnded" }];
-      events.push(...advanceActionEvents(reduceEvents(state, events), combat.attacker, "advance", "gather"));
+      if (!state.winner) events.push(...advanceActionEvents(reduceEvents(state, events), combat.attacker, "advance"));
       return events;
     }
 
     case "skipGather":
-      return advanceAction(state, command.playerId, "gather", "cleanup");
+      return passActionPhase(state, command.playerId, "gather");
 
     case "gather": {
       const player = requireCurrentAction(state, command.playerId, "gather");
       const order = state.orders[command.area];
-      if (!order || order.kind !== "gather") throw new Error("Area does not have a gather resource order.");
+      if (!order || order.kind !== "gather") throw new Error("Area does not have a gather order.");
       assertOwnOccupiedArea(state, player.playerKey, command.area);
-      const amount = gatherResourceAmount(state, command.area);
-      const events: Event[] = [
-        { type: "resourceCollected", playerKey: player.playerKey, area: command.area, amount },
-        { type: "orderRemoved", area: command.area }
-      ];
-      events.push(...advanceActionEvents(reduceEvents(state, events), player.playerKey, "gather", "cleanup"));
+      const events: Event[] = [];
+      if (command.recruit) {
+        const cost = gameBundle.rules.recruitCosts?.[command.recruit];
+        if (cost === undefined || !state.areas[command.area]?.objective || state.areas[command.area].type !== "land") throw new Error("That unit cannot be recruited here.");
+        if (player.resource < cost) throw new Error("Not enough resources to recruit that unit.");
+        events.push({ type: "unitRecruited", playerKey: player.playerKey, area: command.area, unit: command.recruit, cost });
+        assertCapacityLimit(state, reduceEvents(state, events), player.playerKey);
+      } else {
+        events.push({ type: "resourceCollected", playerKey: player.playerKey, area: command.area, amount: gatherResourceAmount(state, command.area) });
+      }
+      events.push({ type: "orderRemoved", area: command.area });
+      events.push(...advanceActionEvents(reduceEvents(state, events), player.playerKey, "gather"));
       return events;
     }
   }
@@ -289,9 +301,9 @@ export function publicView(state: GameState, playerId?: string): GameState {
     const ownChoice = player ? state.combat.chosenCards[player.playerKey] : undefined;
     view = { ...state, combat: { ...state.combat, chosenCards: ownChoice && player ? { [player.playerKey]: ownChoice } : {} } };
   }
-  if (state.phase !== "planning" || !player) return view;
+  if (state.phase !== "planning") return view;
   const visibleOrders = Object.fromEntries(
-    Object.entries(state.orders).filter(([area]) => state.units[area]?.some((unit) => unit.playerKey === player.playerKey))
+    Object.entries(state.orders).filter(([area]) => !!player && state.units[area]?.some((unit) => unit.playerKey === player.playerKey))
   );
   return { ...view, orders: visibleOrders };
 }
@@ -374,6 +386,8 @@ function reduceEvent(state: GameState, event: Event): GameState {
       delete nextOrders[event.area];
       return { ...state, orders: nextOrders };
     }
+    case "ordersCleared":
+      return { ...state, orders: {} };
     case "logMessage":
       return { ...state, log: [...state.log, event.message] };
     case "unitsMoved": {
@@ -389,8 +403,9 @@ function reduceEvent(state: GameState, event: Event): GameState {
       return {
         ...state,
         units: { ...state.units, [event.from]: remainingFrom, [event.to]: [...(state.units[event.to] ?? []), ...event.units] },
-        control: { ...state.control, [event.to]: event.playerKey },
-        log: [...state.log, `${playerName(event.playerKey)} advanceed to ${state.areas[event.to].name}.`]
+        // A contested area keeps its controller until the combat resolves.
+        control: hasEnemyUnits(state, event.to, event.playerKey) ? state.control : { ...state.control, [event.to]: event.playerKey },
+        log: [...state.log, `${playerName(event.playerKey)} advanced to ${state.areas[event.to].name}.`]
       };
     }
     case "combatStarted":
@@ -402,15 +417,22 @@ function reduceEvent(state: GameState, event: Event): GameState {
           ...state.combat,
           chosenCards: { ...state.combat.chosenCards, [event.playerKey]: event.cardId },
           committedPlayerKeys: [...state.combat.committedPlayerKeys, event.playerKey]
-        },
-        players: state.players.map((player) => player.playerKey === event.playerKey
-          ? { ...player, usedCombatCards: [...player.usedCombatCards, event.cardId] }
-          : player)
+        }
       } : state;
     case "combatResolved": {
       const winnerUnits = (state.units[event.area] ?? []).filter((unit) => unit.playerKey === event.winner);
+      const orders = { ...state.orders };
+      if (event.winner === event.attacker) delete orders[event.area];
       return {
         ...state,
+        orders,
+        players: state.players.map((player) => {
+          const cardId = state.combat?.chosenCards[player.playerKey];
+          if (!cardId) return player;
+          const used = [...player.usedCombatCards, cardId];
+          // The whole hand returns once its last card has been played.
+          return { ...player, usedCombatCards: player.hand.every((card) => used.includes(card)) ? [] : used };
+        }),
         units: { ...state.units, [event.area]: winnerUnits },
         control: { ...state.control, [event.area]: event.winner },
         combat: state.combat ? { ...state.combat, status: "revealed", winner: event.winner, attackerStrength: event.attackerStrength, defenderStrength: event.defenderStrength } : null,
@@ -423,26 +445,40 @@ function reduceEvent(state: GameState, event: Event): GameState {
       return {
         ...state,
         players: state.players.map((player) => player.playerKey === event.playerKey ? { ...player, resource: player.resource + event.amount } : player),
-        log: [...state.log, `${playerName(event.playerKey)} collected ${event.amount} resource.`]
+        log: [...state.log, `${playerName(event.playerKey)} collected ${event.amount} ${resourceName()}.`]
+      };
+    case "unitRecruited":
+      return {
+        ...state,
+        players: state.players.map((player) => player.playerKey === event.playerKey ? { ...player, resource: player.resource - event.cost } : player),
+        units: { ...state.units, [event.area]: [...(state.units[event.area] ?? []), { playerKey: event.playerKey, type: event.unit }] },
+        log: [...state.log, `${playerName(event.playerKey)} recruited ${event.unit} in ${state.areas[event.area].name} for ${event.cost} ${resourceName()}.`]
       };
     case "resourceAdjusted":
       return {
         ...state,
         players: state.players.map((player) => player.playerKey === event.playerKey ? { ...player, resource: Math.max(0, player.resource + event.amount) } : player),
-        log: [...state.log, `${playerName(event.playerKey)} ${event.amount > 0 ? "gained" : "lost"} ${Math.abs(event.amount)} resource: ${event.reason}.`]
+        log: [...state.log, `${playerName(event.playerKey)} ${event.amount > 0 ? "gained" : "lost"} ${Math.abs(event.amount)} ${resourceName()}: ${event.reason}.`]
       };
     case "capacityUpdated":
       return {
         ...state,
         tracks: { ...state.tracks, capacity: event.capacity },
-        log: [...state.log, "Capacity adjusted from controlled barrel icons."]
+        log: [...state.log, `${gameBundle.ui.features.capacity} recalculated from controlled areas.`]
       };
     case "phaseChanged":
       return { ...state, phase: event.phase, pending: event.pending };
     case "roundAdvanced":
       return { ...state, tracks: { ...state.tracks, round: event.round } };
     case "scoreUpdated":
-      return { ...state, tracks: { ...state.tracks, score: event.score }, winner: event.winner, phase: event.winner ? "complete" : state.phase };
+      return {
+        ...state,
+        tracks: { ...state.tracks, score: event.score },
+        winner: event.winner,
+        phase: event.winner ? "complete" : state.phase,
+        pending: event.winner ? null : state.pending,
+        log: event.winner && !state.winner ? [...state.log, `${playerName(event.winner)} won the game.`] : state.log
+      };
   }
 }
 
@@ -452,7 +488,7 @@ function setupBoard(state: GameState, active: PlayerKey[]): GameState {
   for (const playerKey of active) {
     for (const [area, areaUnits] of Object.entries(startingUnits[playerKey])) {
       units[area] = [...(units[area] ?? []), ...areaUnits];
-      if (state.areas[area].objective) control[area] = playerKey;
+      control[area] = playerKey;
     }
   }
   return { ...state, units, control, log: [...state.log, "Game started."] };
@@ -464,12 +500,13 @@ function validateOrders(state: GameState, playerKey: PlayerKey, orders: Record<s
   if (orderAreas.length !== occupied.length || !occupied.every((area) => orderAreas.includes(area))) {
     throw new Error("Place exactly one order in each area containing your units.");
   }
+  if (Object.values(orders).some((order) => !orderKinds.includes(order.kind))) throw new Error("Unknown order.");
   const specialLimit = specialOrderLimit(state, playerKey);
   const specialOrders = Object.values(orders).filter((order) => order.special).length;
   if (specialOrders > specialLimit) throw new Error(`Special order limit exceeded. Limit is ${specialLimit}.`);
 }
 
-function specialOrderLimit(state: GameState, playerKey: PlayerKey): number {
+export function specialOrderLimit(state: GameState, playerKey: PlayerKey): number {
   const index = state.tracks.specialOrderOrder.indexOf(playerKey);
   if (index < 0) return 0;
   return index <= 1 ? 3 : index <= 3 ? 2 : 1;
@@ -510,53 +547,44 @@ function compareCombat(state: GameState, attacker: PlayerKey, defender: PlayerKe
   return state.tracks.combatOrder.indexOf(attacker) < state.tracks.combatOrder.indexOf(defender) ? attacker : defender;
 }
 
-function advanceAction(state: GameState, playerId: string, from: "disrupt" | "advance" | "gather", to: Phase): Event[] {
-  const player = requireCurrentAction(state, playerId, from);
-  return advanceActionEvents(state, player.playerKey, from, to);
+/** Passing gives up all of the player's remaining orders of this kind for the round. */
+function passActionPhase(state: GameState, playerId: string, phase: ActionPhase): Event[] {
+  const player = requireCurrentAction(state, playerId, phase);
+  const events: Event[] = areasWithOwnOrder(state, player.playerKey, phase).map((area) => ({ type: "orderRemoved", area }));
+  events.push({ type: "logMessage", message: `${playerName(player.playerKey)} passed the ${phase} phase.` });
+  return [...events, ...advanceActionEvents(reduceEvents(state, events), player.playerKey, phase)];
 }
 
-function advanceActionEvents(state: GameState, playerKey: PlayerKey, from: "disrupt" | "advance" | "gather", to: Phase): Event[] {
+/** Players resolve one order at a time in turn order, looping until nobody has a legal order left. */
+function advanceActionEvents(state: GameState, playerKey: PlayerKey, phase: ActionPhase): Event[] {
   const active = activePlayerKeys(state);
-  const index = active.indexOf(playerKey);
-  return enterActionPhaseEvents(state, from, index + 1, to);
+  const next = active.indexOf(playerKey) + 1;
+  const actor = [...active.slice(next), ...active.slice(0, next)].find((candidate) => hasAnyLegalAction(state, candidate, phase));
+  if (actor) return [{ type: "phaseChanged", phase, pending: { type: phase, playerKey: actor } }];
+  return leaveActionPhaseEvents(state, phase);
 }
 
-function enterActionPhaseEvents(state: GameState, phase: "disrupt" | "advance" | "gather" | "cleanup", start = 0, fallback?: Phase): Event[] {
-  if (phase === "cleanup") return cleanupEvents(state);
-
-  const active = activePlayerKeys(state);
+function enterActionPhaseEvents(state: GameState, phase: ActionPhase): Event[] {
   const events: Event[] = [];
-  for (let index = start; index < active.length; index += 1) {
-    const playerKey = active[index];
-    if (hasAnyLegalAction(state, playerKey, phase)) {
-      events.push({ type: "phaseChanged", phase, pending: { type: phase, playerKey } });
-      return events;
-    }
-    events.push({ type: "logMessage", message: `${playerName(playerKey)} has no ${phaseOrderLabel(phase)} orders; skipped.` });
+  for (const playerKey of activePlayerKeys(state)) {
+    if (hasAnyLegalAction(state, playerKey, phase)) return [...events, { type: "phaseChanged", phase, pending: { type: phase, playerKey } }];
+    events.push({ type: "logMessage", message: `${playerName(playerKey)} has no ${phase} orders; skipped.` });
   }
-
-  events.push({ type: "logMessage", message: `No ${phaseOrderLabel(phase)} orders remain; advancing to ${nextPhaseLabel(fallback ?? nextActionPhase(phase))}.` });
-  events.push(...enterActionPhaseEvents(state, (fallback ?? nextActionPhase(phase)) as "disrupt" | "advance" | "gather" | "cleanup", 0));
-  return events;
+  return leaveActionPhaseEvents(state, phase);
 }
 
-function nextActionPhase(phase: "disrupt" | "advance" | "gather"): "advance" | "gather" | "cleanup" {
-  if (phase === "disrupt") return "advance";
-  if (phase === "advance") return "gather";
-  return "cleanup";
-}
-
-function phaseOrderLabel(phase: "disrupt" | "advance" | "gather"): string {
-  return phase === "gather" ? "gather resource" : phase;
-}
-
-function nextPhaseLabel(phase: Phase): string {
-  return phase === "cleanup" ? "cleanup" : phase;
+function leaveActionPhaseEvents(state: GameState, phase: ActionPhase): Event[] {
+  const next = phase === "disrupt" ? "advance" : phase === "advance" ? "gather" : "cleanup";
+  return [
+    { type: "logMessage", message: `No ${phase} orders remain; ${next} begins.` },
+    ...(next === "cleanup" ? cleanupEvents(state) : enterActionPhaseEvents(state, next))
+  ];
 }
 
 function cleanupEvents(state: GameState): Event[] {
   const round = state.tracks.round;
-  const winner = findWinner(state);
+  const survivors = activePlayerKeys(state).filter((playerKey) => ownOccupiedAreas(state, playerKey).length > 0);
+  const winner = findWinner(state) ?? (survivors.length === 1 ? survivors[0] : null);
   if (winner || round >= gameBundle.rules.maxRounds) {
     return [
       { type: "scoreUpdated", score: countScore(state, activePlayerKeys(state)), winner: winner ?? leadingPlayerKey(state) },
@@ -566,12 +594,12 @@ function cleanupEvents(state: GameState): Event[] {
   return [
     { type: "roundAdvanced", round: round + 1 },
     { type: "capacityUpdated", capacity: countCapacity(state, activePlayerKeys(state)) },
-    { type: "phaseChanged", phase: "event", pending: null },
-    { type: "phaseChanged", phase: "planning", pending: nextPending(activePlayerKeys(state), "placeOrders", 0) }
+    { type: "ordersCleared" },
+    { type: "phaseChanged", phase: "planning", pending: nextPlanner(state) }
   ];
 }
 
-function countScore(state: GameState, active: PlayerKey[]): Record<PlayerKey, number> {
+export function countScore(state: GameState, active: PlayerKey[]): Record<PlayerKey, number> {
   const score = { ...state.tracks.score };
   for (const playerKey of active) score[playerKey] = 0;
   for (const [area, playerKey] of Object.entries(state.control)) {
@@ -591,16 +619,18 @@ function countCapacity(state: GameState, active: PlayerKey[]): Record<PlayerKey,
 
 function findWinner(state: GameState): PlayerKey | null {
   const score = countScore(state, activePlayerKeys(state));
-  return activePlayerKeys(state).find((playerKey) => score[playerKey] >= gameBundle.rules.scoreTarget) ?? null;
+  return activePlayerKeys(state).find((playerKey) => score[playerKey] >= state.scoreTarget) ?? null;
 }
 
 function leadingPlayerKey(state: GameState): PlayerKey {
   return [...activePlayerKeys(state)].sort((a, b) => state.tracks.score[b] - state.tracks.score[a])[0];
 }
 
-function nextPending(playerKeysInOrder: PlayerKey[], type: PendingAction["type"], start: number): PendingAction | null {
-  const playerKey = playerKeysInOrder[start];
-  return playerKey ? { type, playerKey } : null;
+/** The next player in turn order with units to command; eliminated players are passed over. */
+function nextPlanner(state: GameState, after?: PlayerKey): PendingAction | null {
+  const active = activePlayerKeys(state);
+  const playerKey = active.slice(after ? active.indexOf(after) + 1 : 0).find((candidate) => ownOccupiedAreas(state, candidate).length > 0);
+  return playerKey ? { type: "placeOrders", playerKey } : null;
 }
 
 function activePlayerKeys(state: GameState): PlayerKey[] {
@@ -622,7 +652,7 @@ function areasWithOwnOrder(state: GameState, playerKey: PlayerKey, orderKind: "d
 function legalDisruptActionsForPlayerKey(state: GameState, playerKey: PlayerKey): LegalDisruptAction[] {
   return areasWithOwnOrder(state, playerKey, "disrupt").map((from) => ({
     from,
-    targets: getRemovableDisruptTargets(state, from)
+    targets: getRemovableDisruptTargets(state, from, playerKey)
   }));
 }
 
@@ -631,7 +661,7 @@ function legalAdvanceActionsForPlayerKey(state: GameState, playerKey: PlayerKey)
     const units = (state.units[from] ?? []).filter((unit) => unit.playerKey === playerKey).map((unit) => unit.type);
     const uniqueUnits = [...new Set(units)];
     const unitDestinations = Object.fromEntries(
-      uniqueUnits.map((unitType) => [unitType, getAdjacentAreas(state, from).filter((to) => canMoveType(state, from, to, playerKey, unitType))])
+      uniqueUnits.map((unitType) => [unitType, getAdjacentAreas(state, from).filter((to) => canMoveType(state, from, to, unitType))])
     ) as Partial<Record<UnitType, string[]>>;
     const destinations = [...new Set(Object.values(unitDestinations).flat())];
     return { from, units, destinations, unitDestinations };
@@ -641,15 +671,28 @@ function legalAdvanceActionsForPlayerKey(state: GameState, playerKey: PlayerKey)
 function legalGatherActionsForPlayerKey(state: GameState, playerKey: PlayerKey): LegalGatherAction[] {
   return areasWithOwnOrder(state, playerKey, "gather").map((area) => ({
     area,
-    amount: gatherResourceAmount(state, area)
+    amount: gatherResourceAmount(state, area),
+    recruits: legalRecruits(state, playerKey, area)
   }));
 }
 
-function getRemovableDisruptTargets(state: GameState, from: string): string[] {
+function legalRecruits(state: GameState, playerKey: PlayerKey, area: string): LegalGatherAction["recruits"] {
+  const resource = state.players.find((player) => player.playerKey === playerKey)?.resource ?? 0;
+  if (!state.areas[area]?.objective || state.areas[area].type !== "land") return [];
+  return (Object.entries(gameBundle.rules.recruitCosts ?? {}) as Array<[RecruitableUnit, number]>)
+    .filter(([unit, cost]) => {
+      if (cost > resource) return false;
+      const recruited = { ...state, units: { ...state.units, [area]: [...(state.units[area] ?? []), { playerKey, type: unit }] } };
+      return respectsCapacityLimit(state, recruited, playerKey);
+    })
+    .map(([unit, cost]) => ({ unit, cost }));
+}
+
+function getRemovableDisruptTargets(state: GameState, from: string, playerKey: PlayerKey): string[] {
   const fromOrder = state.orders[from];
   return getAdjacentAreas(state, from).filter((area) => {
     const order = state.orders[area];
-    return !!fromOrder && !!order && canDisruptArea(state, from, area) && canDisruptOrder(fromOrder, order);
+    return !!fromOrder && !!order && hasEnemyUnits(state, area, playerKey) && canDisruptArea(state, from, area) && canDisruptOrder(fromOrder, order);
   });
 }
 
@@ -657,7 +700,7 @@ function getAdjacentAreas(state: GameState, area: string): string[] {
   return state.areas[area]?.adjacent ?? [];
 }
 
-function canMoveType(state: GameState, from: string, to: string, playerKey: PlayerKey, unitType: UnitType): boolean {
+function canMoveType(state: GameState, from: string, to: string, unitType: UnitType): boolean {
   const fromArea = state.areas[from];
   const toArea = state.areas[to];
   if (!fromArea || !toArea || !fromArea.adjacent.includes(to)) return false;
@@ -717,26 +760,29 @@ function assertCanDisruptArea(state: GameState, from: string, target: string): v
   if (!canDisruptArea(state, from, target)) throw new Error("Disrupt target is not reachable from this area.");
 }
 
-function assertCanMoveUnits(state: GameState, from: string, to: string, playerKey: PlayerKey, units: Unit[]): void {
+function assertCanMoveUnits(state: GameState, from: string, to: string, units: Unit[]): void {
   for (const unit of units) {
     if (unit.routed) throw new Error("Routed units cannot advance.");
-    if (!canMoveType(state, from, to, playerKey, unit.type)) throw new Error(`${title(unit.type)} cannot move to that area.`);
+    if (!canMoveType(state, from, to, unit.type)) throw new Error(`${title(unit.type)} cannot move to that area.`);
   }
 }
 
-function assertCapacityLimit(state: GameState, playerKey: PlayerKey): void {
-  if (!isWithinCapacityLimit(state, playerKey)) throw new Error("Advance would exceed this playerKey's capacity limit.");
+function assertCapacityLimit(before: GameState, after: GameState, playerKey: PlayerKey): void {
+  if (!respectsCapacityLimit(before, after, playerKey)) throw new Error(`That would exceed your army limit (${gameBundle.ui.features.capacity} ${after.tracks.capacity[playerKey] ?? 0}).`);
 }
 
-function isWithinCapacityLimit(state: GameState, playerKey: PlayerKey): boolean {
-  const cappedCapacity = Math.min(state.tracks.capacity[playerKey] ?? 0, 6);
-  const limits = capacityLimits[cappedCapacity] ?? capacityLimits[0];
-  const armies = Object.values(state.units)
+/** Losing capacity can leave a player over the limit; they may still act as long as the overrun does not grow. */
+function respectsCapacityLimit(before: GameState, after: GameState, playerKey: PlayerKey): boolean {
+  const overrun = capacityOverrun(after, playerKey);
+  return overrun === 0 || overrun <= capacityOverrun(before, playerKey);
+}
+
+function capacityOverrun(state: GameState, playerKey: PlayerKey): number {
+  const limits = capacityLimits[Math.min(state.tracks.capacity[playerKey] ?? 0, 6)] ?? capacityLimits[0];
+  return Object.values(state.units)
     .map((units) => units.filter((unit) => unit.playerKey === playerKey).length)
-    .filter((size) => size > 1)
-    .sort((a, b) => b - a);
-  if (armies.length > limits.length) return false;
-  return armies.every((size, index) => size <= limits[index]);
+    .sort((a, b) => b - a)
+    .reduce((sum, size, index) => sum + Math.max(0, size - (limits[index] ?? 1)), 0);
 }
 
 function controllerForArea(state: GameState, area: string): PlayerKey | undefined {
@@ -744,7 +790,7 @@ function controllerForArea(state: GameState, area: string): PlayerKey | undefine
 }
 
 function gatherResourceAmount(state: GameState, area: string): number {
-  return 1 + (state.areas[area]?.resourceSites ?? 0);
+  return 1 + (state.areas[area]?.resourceSites ?? 0) + (state.orders[area]?.special ? 1 : 0);
 }
 
 function reorderTracks(state: GameState, active: PlayerKey[]) {
@@ -773,7 +819,7 @@ function requireCurrentAction(state: GameState, playerId: string, type: PendingA
 }
 
 function assertOwnOccupiedArea(state: GameState, playerKey: PlayerKey, area: string): void {
-  if (!state.units[area]?.some((unit) => unit.playerKey === playerKey)) throw new Error("Area is not occupied by this playerKey.");
+  if (!state.units[area]?.some((unit) => unit.playerKey === playerKey)) throw new Error("You have no units in that area.");
 }
 
 function assertAdjacent(state: GameState, from: string, to: string): void {
@@ -812,6 +858,10 @@ function combatCardStrength(cardId?: string): number {
 
 function playerName(playerKey: PlayerKey): string {
   return playerTheme[playerKey]?.label ?? playerKey;
+}
+
+function resourceName(): string {
+  return gameBundle.ui.features.resource.toLowerCase();
 }
 
 function title(value: string): string {

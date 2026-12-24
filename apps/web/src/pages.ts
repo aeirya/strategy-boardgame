@@ -11,22 +11,25 @@ import {
   type Command,
   type GameState
 } from "@tabletop/rules";
+import { useLocalBackend } from "./client";
+import "./styles.css";
+import "./responsive.css";
+import "./pwa.css";
 
 type LocalGame = {
   state: GameState;
   modeId: string;
 };
 
-const useLocalBackend = import.meta.env.VITE_STATIC_BACKEND === "1" || window.location.hostname.endsWith(".github.io");
+const localGamesStorageKey = "tabletop-local-games";
 
 if (useLocalBackend) installLocalBackend();
 
-void import("./main.tsx")
-  .then(() => import("./responsive.css"))
-  .then(() => import("./pwa.css"));
+// The app loads after the local backend has replaced fetch and WebSocket.
+void import("./main.tsx");
 
 function installLocalBackend() {
-  const games = new Map<string, LocalGame>();
+  const games = loadLocalGames();
   const sockets = new Map<string, Set<LocalWebSocket>>();
   const nativeFetch = window.fetch.bind(window);
   const NativeWebSocket = window.WebSocket;
@@ -43,7 +46,10 @@ function installLocalBackend() {
       if (modeId !== standardGameModeId && !getGameMode(modeId)) return jsonResponse({ error: "Unknown game mode." }, 400);
       const gameId = crypto.randomUUID();
       const seed = crypto.randomUUID();
+      // Only one local game is ever in play, so older ones are dropped.
+      games.clear();
       games.set(gameId, { state: createInitialState(gameId, seed), modeId });
+      saveLocalGames(games);
       return jsonResponse({ gameId, seed, modeId });
     }
 
@@ -52,7 +58,7 @@ function installLocalBackend() {
     if (!game) return jsonResponse({ error: "Game not found." }, 404);
 
     if (method === "GET" && parts.length === 2) {
-      return jsonResponse(publicView(game.state, url.searchParams.get("playerId") ?? undefined));
+      return jsonResponse({ ...publicView(game.state, url.searchParams.get("playerId") ?? undefined), modeId: game.modeId });
     }
 
     if (method === "POST" && parts.length === 3 && parts[2] === "commands") {
@@ -62,6 +68,7 @@ function installLocalBackend() {
         validateGameModeCommand(game.state, command, game.modeId);
         const events = decide(game.state, command);
         game.state = applyGameModeState(reduceEvents(game.state, events), command, game.modeId);
+        saveLocalGames(games);
         broadcast(gameId, game.state);
         return jsonResponse({
           events,
@@ -135,6 +142,23 @@ function installLocalBackend() {
   }
 
   window.WebSocket = LocalWebSocket as unknown as typeof NativeWebSocket;
+}
+
+/** Keeps the browser-local game across page reloads; it still ends with the tab. */
+function loadLocalGames() {
+  try {
+    return new Map<string, LocalGame>(JSON.parse(window.sessionStorage.getItem(localGamesStorageKey) ?? "[]"));
+  } catch {
+    return new Map<string, LocalGame>();
+  }
+}
+
+function saveLocalGames(games: Map<string, LocalGame>) {
+  try {
+    window.sessionStorage.setItem(localGamesStorageKey, JSON.stringify([...games]));
+  } catch {
+    // Storage is full or blocked: the game continues, it just will not survive a reload.
+  }
 }
 
 function requestUrl(input: RequestInfo | URL) {

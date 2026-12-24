@@ -166,18 +166,6 @@
     white-space: nowrap;
   }
 
-  .map-region-viewer {
-    top: 50px;
-    left: 6px;
-    width: min(170px, calc(100% - 12px));
-    gap: 4px;
-    padding: 6px;
-  }
-
-  .map-region-viewer strong {
-    font-size: 14px;
-  }
-
   .side-panel {
     position: static;
     display: flex;
@@ -202,8 +190,7 @@
   }
 
   .panel,
-  .empty-state,
-  .action-card {
+.action-card {
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -350,8 +337,7 @@
     max-width: 42%;
   }
 
-  .board-topbar > div:first-child span,
-  .map-region-viewer {
+  .board-topbar > div:first-child span {
     display: none;
   }
 
@@ -362,9 +348,8 @@
   }
 
   .card-hand,
-  .detail-grid,
-  .unit-picker,
-  .piece-legend .legend-grid {
+.detail-grid,
+.unit-picker {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -419,5 +404,49 @@
 
   .combat-hand {
     height: 235px;
+  }
+}
+
+/* Phones in landscape: the whole hand and its buttons must fit in one screen. */
+@media (max-height: 520px) {
+  .combat-hand-drawer {
+    padding: 8px 10px 6px;
+  }
+
+  .combat-hand {
+    height: 196px;
+    padding: 30px 16px 8px;
+  }
+
+  .combat-card {
+    flex-basis: 104px;
+    width: 104px;
+    height: 146px;
+    margin-left: -8px;
+    padding: 6px;
+  }
+
+  .combat-card:hover:not(:disabled),
+  .combat-card.selected {
+    transform: translateY(-14px) rotate(0) scale(1.05);
+  }
+
+  .combat-card .card-art,
+  .revealed-cards .card-art {
+    min-height: 60px;
+  }
+
+  .combat-card .card-art i {
+    font-size: 40px;
+  }
+
+  .revealed-cards .combat-card {
+    flex-basis: 112px;
+    width: 112px;
+    height: 156px;
+  }
+
+  .combat-hand-drawer footer button {
+    padding: 6px 12px;
   }
 }

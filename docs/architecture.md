@@ -33,6 +33,17 @@ In particular, avoid replacing neutral engine terms with words such as realm, ki
 - `apps/web` owns interaction and presentation.
 - `scripts/compile-bundle.mjs` validates human-authored bundle JSON and emits the generated typed bundle consumed by the rules package.
 
+### Web client layout
+
+- `pages.ts` is the entry point; it installs the browser-local backend for the static demo
+- `main.tsx` holds app state and wires commands to the UI
+- `client.ts` talks to the server, reconnects, and remembers the current session
+- `gameMode.ts` reads the selected mode; `bot.ts` plays AI players through ordinary commands
+- `Board.tsx`, `panels.tsx`, and `CombatOverlay.tsx` render the game
+- `MapEditor.tsx` and `IconDesigner.tsx` are local authoring tools
+
+AI players run in the browser of the person who added them, so they pause while that browser is closed.
+
 ## Server and static demo
 
 The normal architecture is server-authoritative. The GitHub Pages version is a browser-local demo adapter because a static host cannot run the Fastify/WebSocket service.

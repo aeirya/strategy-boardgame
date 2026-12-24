@@ -1,0 +1,344 @@
+/* The wooden board: frame, inlaid territories, turned tokens, the rail and its seal. */
+
+.board-engine {
+  border: 14px solid transparent;
+  border-radius: 14px;
+  background:
+    linear-gradient(#27474a, #27474a) padding-box,
+    linear-gradient(100deg, #6b4226, #8a5a34 45%, #5a351d) border-box;
+  box-shadow: inset 0 0 0 2px #c79a4b, inset 0 0 40px rgba(20, 10, 4, 0.6), 0 14px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* One static grain layer over the board; it never moves, so it costs nothing while panning. */
+.board-engine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.18' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .2 0 0 0 0 .08 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='420' height='420' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+.map-ocean { fill: #27474a; }
+.territory-tile { fill: color-mix(in srgb, var(--region-base) 48%, #b98a56); stroke: #3a2414; stroke-width: 2; }
+.territory.sea .territory-tile { fill: color-mix(in srgb, var(--region-base) 25%, #27474a); stroke: #1b3235; }
+.territory-border { stroke: #b88a3e; stroke-width: 4; }
+.territory.sea .territory-border { stroke: rgba(184, 138, 62, 0.45); }
+.territory.drop-target .territory-tile { fill: #e9c678; stroke: #fff1c4; stroke-width: 3; }
+
+/* Tokens: a shadow, a darker edge for thickness, and a face. */
+.token-shadow { fill: rgba(0, 0, 0, 0.35); stroke: none; }
+.svg-order { filter: none; transform-box: fill-box; transform-origin: center; animation: setDown 170ms cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+.svg-order circle.token-edge { fill: #6b4022; stroke: none; }
+.svg-order circle.token-body,
+.order-face .token-body { fill: url(#boxwood); stroke: var(--ring); stroke-width: 4; }
+.svg-order.hidden-order circle.token-body { fill: #3a2414; stroke: #c79a4b; }
+.svg-order .order-icon,
+.order-face .order-icon { fill: none; stroke: #3a2212; stroke-linecap: round; stroke-linejoin: round; stroke-width: 3.1; }
+.svg-order.advance, .order-face.advance { --ring: #a8432f; }
+.svg-order.defend, .order-face.defend { --ring: #3f5f7d; }
+.svg-order.support, .order-face.support { --ring: #55713f; }
+.svg-order.disrupt, .order-face.disrupt { --ring: #6a3d63; }
+.svg-order.gather, .order-face.gather { --ring: #b8862f; }
+.svg-order.special circle.token-edge { fill: #e8bd5a; }
+.svg-order.liftable { cursor: grab; pointer-events: auto; }
+.svg-order.liftable:hover { translate: 0 -3px; }
+
+.unit-token { filter: none; }
+.unit-token circle.token-edge { fill: color-mix(in srgb, var(--playerKey) 45%, #140c06); stroke: none; }
+.unit-token circle.token-top { fill: color-mix(in srgb, var(--playerKey) 85%, #2a1a10); stroke: #f3dfae; stroke-width: 2; }
+.unit-token.selected { filter: none; transform: translateY(-6px); }
+.unit-token.liftable { cursor: grab; pointer-events: auto; }
+.unit-token.liftable:hover { transform: translateY(-4px); }
+.unit-token.arriving circle.token-top { stroke-dasharray: 4 3; }
+
+.carried-token {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.carried-token.idle { visibility: hidden; }
+.carried-token svg {
+  display: block;
+  width: 62px;
+  height: 62px;
+  margin: -37px 0 0 -31px;
+  overflow: visible;
+  filter: drop-shadow(0 14px 9px rgba(0, 0, 0, 0.45));
+}
+.carried-token .unit-face .token-body { fill: currentColor; stroke: #f3dfae; stroke-width: 3; }
+.token-count circle { fill: #e2c067; stroke: #26190a; stroke-width: 2; }
+.token-count text { fill: #26190a; font-size: 12px; font-weight: 900; text-anchor: middle; }
+
+/* The board fills the window and the rail stays on screen beneath it. */
+.game-started .war-table {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 62px);
+  min-height: 560px;
+  border: 0;
+  background: #2a1a10;
+}
+.game-started .war-table > .board-engine { flex: 1; min-height: 0; }
+.game-started .war-table .map-svg { height: 100% !important; min-height: 0 !important; max-height: none !important; aspect-ratio: auto; }
+
+.board-rail {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 6px;
+  border: 1px solid #c79a4b;
+  border-radius: 12px;
+  background: linear-gradient(100deg, #5a351d, #7a4d2c 45%, #4a2b17);
+  box-shadow: inset 0 2px 0 rgba(255, 230, 180, 0.18), 0 10px 22px rgba(0, 0, 0, 0.45);
+  padding: 8px 10px;
+}
+.rail-body { display: grid; flex: 1; align-content: center; gap: 6px; min-width: 0; }
+.rail-hint { margin: 0; color: #f6e6c4; font-size: 12px; font-weight: 700; }
+.rail-hint.warning { border: 0; background: none; padding: 0; color: #ffd27a; }
+
+.order-wells { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 3px; }
+.well-group { display: grid; justify-items: center; gap: 2px; flex: 0 0 auto; }
+.well-group > span { color: #e6cd9c; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.well-group > div { display: flex; gap: 3px; }
+.well-group.special-count strong { align-self: center; color: #f6e6c4; }
+
+button.order-well {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  min-height: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #2f1b0d;
+  box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 225, 170, 0.25);
+  overflow: visible;
+  padding: 2px;
+  cursor: grab;
+  touch-action: none;
+}
+button.order-well svg { display: block; width: 100%; height: 100%; transition: transform 90ms ease-out; }
+button.order-well:hover:not(:disabled) svg { transform: translateY(-3px); }
+button.order-well.selected svg { transform: translateY(-5px) scale(1.08); filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.6)); }
+button.order-well.selected { box-shadow: 0 0 0 2px #ffe29a; }
+button.order-well.special .token-body { stroke-width: 6; }
+button.order-well:disabled { cursor: default; opacity: 0.3; }
+.order-well b, .order-well i { position: absolute; border-radius: 8px; padding: 0 4px; font-size: 9px; font-style: normal; font-weight: 900; line-height: 14px; }
+.order-well b { right: -2px; bottom: -2px; background: #e2c067; color: #26190a; }
+.order-well i { top: -2px; right: -2px; background: #26190a; color: #f6e6c4; }
+
+.rail-choices, .rail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rail-tools button { min-height: 26px; border-color: rgba(246, 230, 196, 0.3); background: rgba(30, 17, 8, 0.55); padding: 3px 9px; color: #f0dcb4; font-size: 11px; }
+button.piece-choice { display: flex; align-items: center; gap: 6px; min-height: 40px; border: 1px solid #7a4d28; border-radius: 20px; background: linear-gradient(#f6e2b8, #c9a066); padding: 4px 14px; color: #3a2212; font-weight: 850; }
+button.piece-choice svg { width: 20px; height: 20px; fill: none; stroke: #3a2212; stroke-width: 2.6; }
+button.piece-choice.selected { box-shadow: 0 0 0 3px #ffe29a; transform: translateY(-3px); }
+button.piece-choice:disabled { opacity: 0.4; }
+button.piece-choice.coin { background: linear-gradient(#f7d877, #b8862f); }
+.march-note { color: #f6e6c4; font-size: 12px; font-weight: 800; }
+
+button.turn-seal {
+  display: grid;
+  flex: 0 0 auto;
+  align-self: center;
+  place-content: center;
+  width: 86px;
+  height: 86px;
+  border: 4px solid #6b4a1c;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #9c8153, #5e4a2a 70%);
+  box-shadow: 0 5px 0 #3b280d, 0 10px 14px rgba(0, 0, 0, 0.5), inset 0 0 0 3px rgba(255, 232, 170, 0.25);
+  padding: 4px;
+  color: #e8d9b4;
+  text-align: center;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+button.turn-seal strong { font-size: 17px; letter-spacing: 0.02em; }
+button.turn-seal small { font-size: 8px; font-weight: 800; line-height: 1.1; }
+button.turn-seal.ready {
+  background: radial-gradient(circle at 38% 32%, #ffe7a3, #c8943a 68%, #9a6a22);
+  color: #2b1a06;
+  animation: sealGlow 1.6s ease-in-out infinite;
+}
+button.turn-seal.armed { background: radial-gradient(circle at 38% 32%, #f0a184, #a8432f 70%); color: #fff0e0; }
+button.turn-seal:active:not(:disabled) { transform: translateY(5px); box-shadow: 0 0 0 #3b280d, 0 3px 6px rgba(0, 0, 0, 0.5); }
+button.turn-seal:disabled { cursor: default; opacity: 0.75; }
+
+@keyframes setDown {
+  from { transform: translateY(-12px) scale(1.12); }
+  to { transform: none; }
+}
+@keyframes sealGlow {
+  50% { box-shadow: 0 5px 0 #3b280d, 0 0 22px 6px rgba(255, 214, 110, 0.55); }
+}
+
+@media (max-width: 700px) {
+  .board-engine { border-width: 8px; }
+  .board-rail { gap: 6px; padding: 6px; }
+  .order-wells { gap: 7px; }
+  button.order-well { width: 44px; height: 44px; }
+  button.turn-seal { width: 68px; height: 68px; }
+  button.turn-seal strong { font-size: 14px; }
+}
+
+@media (max-height: 520px) {
+  .game-started .war-table { min-height: 0; }
+  .rail-hint, .well-group > span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .svg-order, button.turn-seal.ready { animation: none; }
+}
+
+/* Name plates never hide or block a piece. */
+.map-region-anchor { pointer-events: none; }
+.map-region-anchor.selected { display: none; }
+
+/* ── The table fills the window; words give way to icons. ─────────────── */
+.sr-only, .rail-hint:not(.warning) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hud-icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+main.game-started { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: none; height: 100dvh; margin: 0; overflow: hidden; padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); }
+main.game-started .layout { display: block; flex: 1; width: 100%; min-height: 0; margin: 0; }
+main.game-started .war-table { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+
+main.game-started .game-topbar { position: relative; top: auto; flex: 0 0 auto; min-height: 0; margin: 0; padding: 3px 6px; }
+main.game-started .game-topbar-status { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.hud-chip { display: flex; flex: 0 0 auto; align-items: center; gap: 5px; color: #e6cd9c; font-size: 16px; }
+.hud-chip small { opacity: 0.55; font-size: 11px; }
+.hud-phases { gap: 2px; }
+.hud-phases > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: rgba(230, 205, 156, 0.35); }
+.hud-phases > span.current { background: #e2c067; color: #26190a; }
+.hud-phases .hud-icon { width: 18px; height: 18px; }
+.hud-players { display: flex; gap: 6px; }
+.hud-player { display: grid; justify-items: center; gap: 2px; padding: 1px 3px; border-radius: 9px; }
+.hud-player > b { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid rgba(255, 236, 190, 0.35); border-radius: 50%; background: var(--playerKey); color: #1b1208; font-size: 12px; }
+.hud-player > b .hud-icon { width: 16px; height: 16px; }
+.hud-player.me > b { border-color: #fff1c4; border-width: 3px; }
+.hud-player.acting { background: rgba(226, 192, 103, 0.22); box-shadow: 0 0 0 2px #e2c067; }
+.hud-pips { display: flex; gap: 2px; }
+.hud-pips i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.hud-pips i.won { background: #ffd76e; }
+main.game-started .game-topbar-actions { gap: 4px; }
+main.game-started .hud-button { display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; }
+main.game-started .hud-button[aria-pressed="true"] { background: #e2c067; color: #26190a; }
+
+/* Everything that was in the sidebar waits in a drawer. */
+main.game-started .side-panel { display: none; }
+main.game-started.drawer-open .side-panel { position: fixed; top: 52px; right: 6px; bottom: 6px; z-index: 130; display: grid; align-content: start; width: min(320px, 86vw); height: auto; max-height: none; overflow-y: auto; border-radius: 12px; background: rgba(13, 18, 22, 0.97); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); padding: 6px; }
+
+/* Board furniture that only repeated what the board shows. */
+.game-started .board-bottombar { display: none; }
+.game-started .board-topbar > div:first-child:empty { display: none; }
+.game-started .map-controls summary { width: 34px; overflow: hidden; font-size: 0; }
+.game-started .map-controls summary::after { content: "⚙"; font-size: 18px; }
+.board-view-toggle { width: 34px; overflow: hidden; padding: 0; font-size: 0 !important; }
+.board-view-toggle::after { content: "⤢"; font-size: 18px; }
+main.drawer-open ~ .board-view-toggle, body:has(main.drawer-open) .board-view-toggle { display: none; }
+
+/* Icon tools, choices and seal. */
+.rail-tools button { display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; }
+.rail-tools .hud-icon { width: 18px; height: 18px; }
+button.piece-choice { justify-content: center; min-width: 48px; min-height: 48px; padding: 4px 10px; }
+button.piece-choice .hud-icon { width: 18px; height: 18px; stroke-width: 2.4; }
+button.turn-seal { justify-items: center; gap: 1px; }
+button.turn-seal .hud-icon { width: 36px; height: 36px; stroke-width: 2.8; }
+button.turn-seal small { font-size: 11px; }
+.rail-hint.warning { position: fixed; bottom: 14px; left: 50%; z-index: 190; max-width: 80vw; transform: translateX(-50%); border-radius: 20px; background: #2a1a10; box-shadow: 0 0 0 2px #e2c067, 0 10px 24px rgba(0, 0, 0, 0.5); padding: 8px 16px; }
+
+/* Two-sided tokens. */
+.order-wells { justify-content: center; align-items: center; }
+button.order-well { width: 58px; height: 58px; }
+button.order-well.two-sided::before { content: "⟳"; position: absolute; bottom: -4px; left: -4px; z-index: 1; border-radius: 50%; background: #26190a; width: 16px; height: 16px; color: #ffe29a; font-size: 11px; line-height: 16px; }
+button.order-well svg { animation: turnOver 180ms ease-out; }
+button.order-well.special { box-shadow: 0 0 0 3px #e8bd5a, inset 0 3px 7px rgba(0, 0, 0, 0.7); }
+.special-stars { display: flex; justify-content: center; gap: 1px; color: #ffd76e; font-size: 15px; }
+.special-stars i { font-style: normal; }
+.special-stars i.used { color: rgba(255, 255, 255, 0.2); }
+@keyframes turnOver { from { transform: scaleX(0.05); } }
+
+/* Wide windows: tokens stand in a column so the board gets the full height. */
+@media (min-aspect-ratio: 1/1) {
+  main.game-started .war-table { flex-direction: row; gap: 4px; }
+  main.game-started .war-table > .board-rail { order: -1; flex: 0 0 auto; flex-direction: column; justify-content: space-between; gap: 8px; margin: 0; padding: 8px; overflow-y: auto; }
+  main.game-started .board-rail .rail-body { flex: 0 0 auto; align-content: start; justify-items: center; width: 92px; }
+  main.game-started .order-wells { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
+  main.game-started .rail-choices { flex-direction: column; }
+  main.game-started .rail-tools { justify-content: center; }
+}
+
+@media (min-aspect-ratio: 1/1) and (max-height: 620px) {
+  main.game-started .order-wells { gap: 3px; }
+  button.order-well { width: 42px; height: 42px; }
+  button.turn-seal { width: 62px; height: 62px; }
+  button.turn-seal .hud-icon { width: 24px; height: 24px; }
+  .special-stars { display: none; }
+}
+
+@media (max-width: 700px) {
+  button.order-well { width: 46px; height: 46px; }
+  .hud-pips i { width: 3px; height: 3px; }
+  .hud-phases > span:not(.current) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.order-well svg { animation: none; }
+}
+
+/* The whole map stays readable: territories you cannot act on are only a little quieter. */
+.territory.dimmed .territory-tile, .territory.dimmed .terrain-texture { opacity: 0.72; }
+.territory.dimmed .territory-border { opacity: 0.6; }
+.order-anchor-disc { opacity: 0.95; stroke-width: 3.5; }
+.order-anchor-marker text { font-size: 20px; }
+.game-started .board-topbar .map-controls { margin-left: auto; }
+
+/* Upright screens: keep the camera button off the seal and fit every chip in the top bar. */
+@media (max-aspect-ratio: 1/1) {
+  body:has(main.game-started) .board-view-toggle { top: 54px; bottom: auto; left: 14px; right: auto; }
+}
+@media (max-width: 520px) {
+  main.game-started .game-topbar-status { gap: 4px; }
+  .hud-players { gap: 1px; }
+  .hud-player > b { width: 19px; height: 19px; font-size: 10px; }
+  .hud-player > b .hud-icon { width: 12px; height: 12px; }
+  .hud-chip { gap: 2px; font-size: 13px; }
+  .hud-chip > .hud-icon { width: 15px; height: 15px; }
+  .hud-chip small { display: none; }
+  .hud-phases .hud-icon { width: 15px; height: 15px; }
+  .hud-phases > span { width: 22px; height: 22px; }
+  main.game-started .hud-button { width: 28px; min-height: 30px; }
+}
+
+/* ── Switchable looks, and pieces that fill their tile. ─────────────── */
+.board-engine.lines-full .territory-tile { stroke-width: 2.4; }
+.board-engine.lines-faint .territory-tile { stroke: rgba(58, 36, 20, 0.28); stroke-width: 1; }
+.board-engine.lines-none .territory-tile { stroke: none; }
+.board-engine:not(.lines-full) .region-outline { stroke: #3a2414; stroke-width: 4.5; stroke-linecap: round; }
+.board-engine.highlight-outline .territory:is(.actionable, .targetable, .advance-destination, .advance-origin, .drag-legal, .selected, .combat-target) .territory-tile { fill: color-mix(in srgb, var(--region-base) 48%, #b98a56); filter: none; }
+.board-engine.highlight-outline .territory.sea:is(.actionable, .targetable, .advance-destination, .advance-origin, .drag-legal, .selected, .combat-target) .territory-tile { fill: color-mix(in srgb, var(--region-base) 25%, #27474a); }
+.board-engine.highlight-outline .territory:is(.actionable, .targetable, .advance-destination, .advance-origin, .drag-legal, .selected) .region-outline { stroke: #ffe29a; stroke-width: 7; }
+.board-engine.highlight-outline .territory.combat-target .region-outline { stroke: #ff8a63; stroke-width: 7; }
+.drop-tile { fill: rgba(255, 236, 180, 0.45); stroke: #fff6d0; stroke-width: 4; pointer-events: none; }
+
+.unit-token polygon.token-shadow { fill: rgba(0, 0, 0, 0.35); stroke: none; }
+.unit-token polygon.token-edge { fill: color-mix(in srgb, var(--playerKey) 45%, #140c06); stroke: none; }
+.unit-token polygon.token-top { fill: color-mix(in srgb, var(--playerKey) 85%, #2a1a10); stroke: #f3dfae; stroke-width: 2.4; stroke-linejoin: round; }
+.unit-token.arriving polygon.token-top { stroke-dasharray: 5 4; }
+.svg-units.expanded .unit-token.selected polygon.token-top { stroke: #fff4c8; stroke-width: 5; }
+.control-ring { display: none; }
+.carried-token svg { width: 74px; height: 74px; margin: -44px 0 0 -37px; }
+.map-settings-menu { max-height: min(70vh, 520px); overflow-y: auto; }
+.key-panel ul { display: grid; gap: 5px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 12px; }
+.key-panel li { display: flex; align-items: center; gap: 8px; }
+.key-panel li svg { flex: 0 0 auto; width: 22px; height: 22px; }
+.key-panel li .unit-icon, .key-panel li .order-icon { fill: none; stroke: #f4e7d0; stroke-width: 2.6; stroke-linejoin: round; }
+.key-panel li .feature-marker { fill: #e8c977; stroke: #1c140b; stroke-width: 1.5; }
+.key-panel p { margin: 0 0 6px; color: #c9b58f; font-size: 11px; line-height: 1.4; }
+.board-engine:not(.lines-full) .territory:is(.actionable, .targetable, .advance-destination, .drag-legal, .selected) .region-outline { stroke: #ffe29a; stroke-width: 6; }
+.board-engine:not(.lines-full) .territory.combat-target .region-outline { stroke: #ff8a63; stroke-width: 7; }
+.board-engine:not(.lines-full) .territory.drop-target .region-outline { stroke: #fff8dc; stroke-width: 8; }

@@ -1,4 +1,4 @@
-import type { AreaType, OrderKind, UnitType } from "./types.js";
+import type { AreaType, OrderKind, RecruitableUnit, UnitType } from "./types.js";
 
 export type CombatCardDefinition = {
   id: string;
@@ -101,6 +101,8 @@ export type GameBundle = {
     initialThreat: number;
     scoreTarget: number;
     maxRounds: number;
+    /** Units a gather order may recruit in an objective area instead of collecting. */
+    recruitCosts?: Partial<Record<RecruitableUnit, number>>;
     modes?: Record<string, GameModeDefinition>;
   };
   testScenario?: {

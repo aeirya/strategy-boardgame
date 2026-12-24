@@ -1,33 +1,31 @@
-import { gameBundle, playerTheme, type GameState, type PlayerKey } from "@tabletop/rules";
-import { useEffect, useRef, useState } from "react";
+import { gameBundle, playerTheme, type GameState } from "@tabletop/rules";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { HudIcon } from "./hudIcons";
+import { OrderIcon } from "./icons";
 import "./session-toolbar.css";
 
 type GameTopbarProps = {
   botEnabled: boolean;
+  drawerOpen: boolean;
+  onToggleDrawer: () => void;
   gameId: string;
   hash: string;
-  playerKey: PlayerKey;
-  playerName: string;
+  me?: GameState["players"][number];
   state: GameState;
   onBotEnabledChange: (enabled: boolean) => void;
+  onLeave: () => void;
 };
 
 const toolLinks = [
-  { label: "Icons", href: "#icon-designer" },
-  { label: "Map", href: "#map-editor" }
+  { label: "Icon designer", href: "#icon-designer" },
+  { label: "Map editor", href: "#map-editor" }
 ] as const;
 
-export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, state, onBotEnabledChange }: GameTopbarProps) {
+export function GameTopbar({ botEnabled, drawerOpen, gameId, hash, me, state, onBotEnabledChange, onLeave, onToggleDrawer }: GameTopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const actor = state.pending
-    ? playerTheme[state.pending.playerKey].label
-    : state.winner
-      ? `${playerTheme[state.winner].label} wins`
-      : "None";
-
   useEffect(() => {
     setMenuOpen(false);
   }, [hash]);
@@ -53,7 +51,11 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
 
   async function copyGameId() {
     if (!gameId) return;
-    await navigator.clipboard.writeText(gameId);
+    try {
+      await navigator.clipboard.writeText(gameId);
+    } catch {
+      return; // Clipboard access is blocked; the ID stays selectable in the menu.
+    }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 900);
   }
@@ -61,37 +63,49 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
   return (
     <nav className="game-topbar" aria-label="Game navigation">
       <div className="game-topbar-status" aria-label="Game status">
-        <StatusItem label="Round" value={state.tracks.round} />
-        <StatusItem label="Phase" value={phaseLabel(state.phase)} />
-        <StatusItem label="To act" value={actor} />
-        <StatusItem label={gameBundle.ui.threatLabel} value={state.tracks.threat} emphasis />
+        <span className="hud-chip" role="img" aria-label={`Round ${state.tracks.round} of ${gameBundle.rules.maxRounds}`} title={`Round ${state.tracks.round} of ${gameBundle.rules.maxRounds}`}>
+          <HudIcon name="round" />
+          <b>{state.tracks.round}<small>/{gameBundle.rules.maxRounds}</small></b>
+        </span>
+        <PhaseTrack state={state} />
+        <div className="hud-players">
+          {state.players.map((player) => {
+            const theme = playerTheme[player.playerKey];
+            const score = state.tracks.score[player.playerKey];
+            const acting = state.pending?.playerKey === player.playerKey;
+            const summary = `${theme.label}${player === me ? " (you)" : ""}: ${score} of ${state.scoreTarget}${acting ? ", to act" : ""}${state.winner === player.playerKey ? ", winner" : ""}`;
+            return (
+              <span key={player.id} className={`hud-player ${acting ? "acting" : ""} ${player === me ? "me" : ""}`} style={{ "--playerKey": theme.color } as CSSProperties} role="img" aria-label={summary} title={summary}>
+                <b>{state.winner === player.playerKey ? <HudIcon name="crown" /> : theme.sigil}</b>
+                <span className="hud-pips">{Array.from({ length: state.scoreTarget }, (_, index) => <i key={index} className={index < score ? "won" : ""} />)}</span>
+              </span>
+            );
+          })}
+        </div>
+        {me && (
+          <span className="hud-chip coin" role="img" aria-label={`${me.resource} ${gameBundle.ui.features.resource}`} title={`${gameBundle.ui.features.resource}: ${me.resource}`}>
+            <HudIcon name="coin" />
+            <b>{me.resource}</b>
+          </span>
+        )}
       </div>
 
       <div className="game-topbar-actions">
-        {toolLinks.map(({ label, href }) => {
-          const active = hash === href;
-          return (
-            <a
-              key={href}
-              className={`game-topbar-action${active ? " active" : ""}`}
-              href={href}
-              aria-current={active ? "page" : undefined}
-            >
-              {label}
-            </a>
-          );
-        })}
-
+        <button type="button" className="game-topbar-action hud-button" aria-label="Details: territory, tracks, cards and log" title="Territory, tracks, cards and log" aria-pressed={drawerOpen} onClick={onToggleDrawer}>
+          <HudIcon name="book" />
+        </button>
         <div className="game-menu">
           <button
             ref={toggleRef}
             type="button"
-            className="game-topbar-action"
+            className="game-topbar-action hud-button"
+            aria-label="Game menu"
+            title="Game menu"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
           >
-            Game
+            <HudIcon name="menu" />
           </button>
 
           {menuOpen && (
@@ -100,8 +114,8 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
                 <strong>Game session</strong>
                 <button className="session-menu-close" type="button" aria-label="Close game session details" onClick={() => setMenuOpen(false)}>×</button>
               </header>
-              <DetailRow label="Player" value={playerName} />
-              <DetailRow label="House" value={playerTheme[playerKey].label} />
+              <DetailRow label="Player" value={me?.name ?? "Spectator"} />
+              <DetailRow label={gameBundle.ui.playerLabel} value={me ? playerTheme[me.playerKey].label : ""} />
               <div className="session-detail-row session-id-row">
                 <span>Game ID</span>
                 <code>{gameId || "—"}</code>
@@ -109,8 +123,12 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
               </div>
               <label className="session-ai-toggle">
                 <input type="checkbox" checked={botEnabled} onChange={(event) => onBotEnabledChange(event.target.checked)} />
-                <span>AI pilot</span>
+                <span>Run AI players from this browser</span>
               </label>
+              <div className="session-menu-actions">
+                {toolLinks.map(({ label, href }) => <a key={href} className="game-topbar-action" href={href}>{label}</a>)}
+                <button type="button" className="game-topbar-action" onClick={onLeave}>Leave game</button>
+              </div>
             </section>
           )}
         </div>
@@ -119,12 +137,21 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
   );
 }
 
-function StatusItem({ label, value, emphasis = false }: { label: string; value: string | number; emphasis?: boolean }) {
+/** The round's steps as icons, with the current one lit. */
+function PhaseTrack({ state }: { state: GameState }) {
+  const steps = ["planning", "disrupt", "advance", "gather"] as const;
+  const current = state.phase === "reveal" ? "planning" : state.phase;
+  const label = `Phase: ${phaseLabel(state.phase)}`;
   return (
-    <div className={`game-topbar-stat${emphasis ? " is-emphasis" : ""}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
+    <span className="hud-chip hud-phases" role="img" aria-label={label} title={label}>
+      {steps.map((step) => (
+        <span key={step} className={current === step ? "current" : ""}>
+          {state.phase === "reveal" && step === "planning" ? <HudIcon name="eye" />
+            : step === "planning" ? <HudIcon name="plan" />
+              : <svg className="hud-icon" viewBox="-18 -18 36 36" aria-hidden="true"><OrderIcon kind={step} /></svg>}
+        </span>
+      ))}
+    </span>
   );
 }
 
