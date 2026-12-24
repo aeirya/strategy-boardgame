@@ -1,5 +1,6 @@
 import { gameBundle } from "./data/board.js";
 import type { GameModeDefinition } from "./content.js";
+import { countScore } from "./engine.js";
 import type { Command, GameState, Order, PlayerKey, Unit } from "./types.js";
 
 export const standardGameModeId = "standard";
@@ -88,29 +89,28 @@ export function applyGameModeState(state: GameState, command: Command, modeId?: 
   const mode = getGameMode(modeId);
   if (!mode) return state;
 
-  let next = command.type === "start" ? applyStartingSetup(state, mode) : state;
-  next = applyModeAdjacency(next, mode);
-  next = applyModeScore(next, mode);
-  return next;
+  return applyModeAdjacency(command.type === "start" ? applyStartingSetup(state, mode) : state, mode);
 }
 
 function applyStartingSetup(state: GameState, mode: GameModeDefinition): GameState {
-  if (!mode.startingUnits) return state;
+  const scoreTarget = mode.scoreTarget ?? state.scoreTarget;
+  if (!mode.startingUnits) return { ...state, scoreTarget };
   const units = Object.fromEntries(Object.keys(state.areas).map((area) => [area, []])) as Record<string, Unit[]>;
   const control: Record<string, PlayerKey> = {};
 
   for (const player of state.players) {
     for (const placement of mode.startingUnits[player.playerKey] ?? []) {
       units[placement.area] = placement.units.map((type) => ({ playerKey: player.playerKey, type }));
-      if (state.areas[placement.area]?.objective) control[placement.area] = player.playerKey;
+      control[placement.area] = player.playerKey;
     }
   }
 
   const message = `Mode: ${mode.name}.`;
+  const started = { ...state, units, control };
   return {
-    ...state,
-    units,
-    control,
+    ...started,
+    scoreTarget,
+    tracks: { ...state.tracks, score: countScore(started, state.players.map((player) => player.playerKey)) },
     orders: {},
     combat: null,
     log: state.log.includes(message) ? state.log : [...state.log, message]
@@ -138,25 +138,6 @@ function applyModeAdjacency(state: GameState, mode: GameModeDefinition): GameSta
         : baseAdjacent.filter((target) => activeAreas.has(target));
       return [areaId, { ...area, adjacent }];
     }))
-  };
-}
-
-function applyModeScore(state: GameState, mode: GameModeDefinition): GameState {
-  const scoreTarget = mode.scoreTarget;
-  if (!scoreTarget) return state;
-  const active = state.players.map((player) => player.playerKey);
-  const score = { ...state.tracks.score };
-  for (const playerKey of active) score[playerKey] = 0;
-  for (const [area, playerKey] of Object.entries(state.control)) {
-    if (active.includes(playerKey) && state.areas[area]?.objective) score[playerKey] += 1;
-  }
-  const winner = active.find((playerKey) => score[playerKey] >= scoreTarget) ?? null;
-  return {
-    ...state,
-    tracks: { ...state.tracks, score },
-    winner,
-    phase: winner ? "complete" : state.phase,
-    pending: winner ? null : state.pending
   };
 }
 

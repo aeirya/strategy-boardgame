@@ -70,7 +70,7 @@ server.post<{ Querystring: { mode?: string } }>("/games", async (request, reply)
 server.get<{ Params: { gameId: string }; Querystring: { playerId?: string } }>("/games/:gameId", async (request, reply) => {
   const game = games.get(request.params.gameId);
   if (!game) return reply.code(404).send({ error: "Game not found." });
-  return publicView(game.state, request.query.playerId);
+  return { ...publicView(game.state, request.query.playerId), modeId: game.modeId };
 });
 
 server.post<{ Params: { gameId: string }; Body: Command }>("/games/:gameId/commands", async (request, reply) => {
@@ -92,12 +92,16 @@ server.post<{ Params: { gameId: string }; Body: Command }>("/games/:gameId/comma
 const sockets = new Map<string, Map<WebSocket, string | undefined>>();
 
 server.get<{ Params: { gameId: string }; Querystring: { playerId?: string } }>("/games/:gameId/ws", { websocket: true }, (socket, request) => {
+  const game = games.get(request.params.gameId);
+  if (!game) return socket.close(4404, "Game not found.");
   const set = sockets.get(request.params.gameId) ?? new Map<WebSocket, string | undefined>();
   set.set(socket, request.query.playerId);
   sockets.set(request.params.gameId, set);
-  const game = games.get(request.params.gameId);
-  if (game) socket.send(JSON.stringify({ type: "state", state: publicView(game.state, request.query.playerId) }));
-  socket.addEventListener("close", () => set.delete(socket));
+  socket.send(JSON.stringify({ type: "state", state: publicView(game.state, request.query.playerId) }));
+  socket.addEventListener("close", () => {
+    set.delete(socket);
+    if (set.size === 0) sockets.delete(request.params.gameId);
+  });
 });
 
 function broadcast(gameId: string, state: GameState) {

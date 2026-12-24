@@ -1,4 +1,5 @@
-import { gameBundle, type Order, type OrderKind } from "@tabletop/rules";
+import type { Order, OrderKind } from "@tabletop/rules";
+import { selectedMode } from "./gameMode";
 
 export type OrderVariant = {
   order: Order;
@@ -46,14 +47,11 @@ const baseOrderFamilies: OrderFamily[] = [
     { order: { kind: "disrupt" }, count: 2, strength: 0 },
     { order: { kind: "disrupt", special: true }, count: 1, strength: 1 }
   ] },
-  { kind: "gather", label: "Gather Resource", shortLabel: "Gather", shortcut: "5", angle: 36, variants: [
+  { kind: "gather", label: "Gather", shortLabel: "Gather", shortcut: "5", angle: 36, variants: [
     { order: { kind: "gather" }, count: 2, strength: 0 },
-    { order: { kind: "gather", special: true }, count: 1, strength: 1 }
+    { order: { kind: "gather", special: true }, count: 1, modifier: "+1", strength: 1 }
   ] }
 ];
-
-const selectedModeId = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("mode") ?? "";
-const selectedMode = gameBundle.rules.modes?.[selectedModeId];
 
 export const orderFamilies: OrderFamily[] = baseOrderFamilies
   .filter((family) => !selectedMode?.allowedOrderKinds || selectedMode.allowedOrderKinds.includes(family.kind))

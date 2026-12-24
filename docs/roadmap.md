@@ -6,8 +6,9 @@ This roadmap is intentionally small. Features should be implemented when the cur
 
 - improve game-flow completeness and rules coverage
 - improve map editing and bundle validation errors
-- persist/resume games
-- improve multiplayer lobby and reconnection behavior
+- persist games across server restarts (browsers already resume after a reload or dropped connection)
+- retreats after a lost battle (the loser's units are currently destroyed)
+- decide whether the bundle's threat track gets a rule or is removed; nothing uses it today
 - add more regression tests around combat and action resolution
 
 ## Optional future features

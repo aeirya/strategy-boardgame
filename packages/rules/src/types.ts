@@ -3,7 +3,6 @@ export type PlayerKey = string;
 export type Phase =
   | "lobby"
   | "setup"
-  | "event"
   | "planning"
   | "reveal"
   | "disrupt"
@@ -14,6 +13,7 @@ export type Phase =
 
 export type AreaType = "land" | "sea" | "port";
 export type UnitType = "infantry" | "cavalry" | "fleet" | "artillery";
+export type RecruitableUnit = Exclude<UnitType, "fleet">;
 export type OrderKind = "advance" | "defend" | "support" | "disrupt" | "gather";
 
 export type Order = {
@@ -71,6 +71,8 @@ export type GameState = {
   log: string[];
   pending: PendingAction | null;
   combat: CombatState | null;
+  /** Objectives needed to win; a game mode may override the bundle default. */
+  scoreTarget: number;
   winner: PlayerKey | null;
 };
 
@@ -115,6 +117,7 @@ export type LegalAdvanceAction = {
 export type LegalGatherAction = {
   area: string;
   amount: number;
+  recruits: Array<{ unit: RecruitableUnit; cost: number }>;
 };
 
 export type AdvanceMove = {
@@ -138,7 +141,7 @@ export type Command =
   | { type: "skipAdvance"; playerId: string }
   | AdvanceCommand
   | { type: "skipGather"; playerId: string }
-  | { type: "gather"; playerId: string; area: string }
+  | { type: "gather"; playerId: string; area: string; recruit?: RecruitableUnit }
   | { type: "playCombatCard"; playerId: string; cardId: string }
   | { type: "continueCombat"; playerId: string };
 
@@ -151,6 +154,7 @@ export type Event =
   | { type: "ordersPlaced"; playerKey: PlayerKey; orders: Record<string, Order> }
   | { type: "ordersRevealed" }
   | { type: "orderRemoved"; area: string }
+  | { type: "ordersCleared" }
   | { type: "logMessage"; message: string }
   | { type: "unitsMoved"; from: string; to: string; units: Unit[]; playerKey: PlayerKey }
   | { type: "combatStarted"; combat: CombatState }
@@ -158,6 +162,7 @@ export type Event =
   | { type: "combatEnded" }
   | { type: "combatResolved"; area: string; attacker: PlayerKey; defender: PlayerKey; winner: PlayerKey; attackerStrength: number; defenderStrength: number }
   | { type: "resourceCollected"; playerKey: PlayerKey; area: string; amount: number }
+  | { type: "unitRecruited"; playerKey: PlayerKey; area: string; unit: RecruitableUnit; cost: number }
   | { type: "resourceAdjusted"; playerKey: PlayerKey; amount: number; reason: string }
   | { type: "capacityUpdated"; capacity: Record<PlayerKey, number> }
   | { type: "phaseChanged"; phase: Phase; pending: PendingAction | null }

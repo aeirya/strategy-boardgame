@@ -1,4 +1,4 @@
-import { gameBundle, playerTheme, type GameState, type PlayerKey } from "@tabletop/rules";
+import { gameBundle, playerTheme, type GameState } from "@tabletop/rules";
 import { useEffect, useRef, useState } from "react";
 import "./session-toolbar.css";
 
@@ -6,18 +6,18 @@ type GameTopbarProps = {
   botEnabled: boolean;
   gameId: string;
   hash: string;
-  playerKey: PlayerKey;
-  playerName: string;
+  me?: GameState["players"][number];
   state: GameState;
   onBotEnabledChange: (enabled: boolean) => void;
+  onLeave: () => void;
 };
 
 const toolLinks = [
-  { label: "Icons", href: "#icon-designer" },
-  { label: "Map", href: "#map-editor" }
+  { label: "Icon designer", href: "#icon-designer" },
+  { label: "Map editor", href: "#map-editor" }
 ] as const;
 
-export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, state, onBotEnabledChange }: GameTopbarProps) {
+export function GameTopbar({ botEnabled, gameId, hash, me, state, onBotEnabledChange, onLeave }: GameTopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
@@ -53,7 +53,11 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
 
   async function copyGameId() {
     if (!gameId) return;
-    await navigator.clipboard.writeText(gameId);
+    try {
+      await navigator.clipboard.writeText(gameId);
+    } catch {
+      return; // Clipboard access is blocked; the ID stays selectable in the menu.
+    }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 900);
   }
@@ -61,27 +65,14 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
   return (
     <nav className="game-topbar" aria-label="Game navigation">
       <div className="game-topbar-status" aria-label="Game status">
-        <StatusItem label="Round" value={state.tracks.round} />
+        <StatusItem label="Round" value={`${state.tracks.round}/${gameBundle.rules.maxRounds}`} />
         <StatusItem label="Phase" value={phaseLabel(state.phase)} />
         <StatusItem label="To act" value={actor} />
-        <StatusItem label={gameBundle.ui.threatLabel} value={state.tracks.threat} emphasis />
+        {me && <StatusItem label="Score" value={`${state.tracks.score[me.playerKey]}/${state.scoreTarget}`} emphasis />}
+        {me && <StatusItem label={gameBundle.ui.features.resource} value={me.resource} />}
       </div>
 
       <div className="game-topbar-actions">
-        {toolLinks.map(({ label, href }) => {
-          const active = hash === href;
-          return (
-            <a
-              key={href}
-              className={`game-topbar-action${active ? " active" : ""}`}
-              href={href}
-              aria-current={active ? "page" : undefined}
-            >
-              {label}
-            </a>
-          );
-        })}
-
         <div className="game-menu">
           <button
             ref={toggleRef}
@@ -100,8 +91,8 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
                 <strong>Game session</strong>
                 <button className="session-menu-close" type="button" aria-label="Close game session details" onClick={() => setMenuOpen(false)}>×</button>
               </header>
-              <DetailRow label="Player" value={playerName} />
-              <DetailRow label="House" value={playerTheme[playerKey].label} />
+              <DetailRow label="Player" value={me?.name ?? "Spectator"} />
+              <DetailRow label={gameBundle.ui.playerLabel} value={me ? playerTheme[me.playerKey].label : ""} />
               <div className="session-detail-row session-id-row">
                 <span>Game ID</span>
                 <code>{gameId || "—"}</code>
@@ -109,8 +100,12 @@ export function GameTopbar({ botEnabled, gameId, hash, playerKey, playerName, st
               </div>
               <label className="session-ai-toggle">
                 <input type="checkbox" checked={botEnabled} onChange={(event) => onBotEnabledChange(event.target.checked)} />
-                <span>AI pilot</span>
+                <span>Run AI players from this browser</span>
               </label>
+              <div className="session-menu-actions">
+                {toolLinks.map(({ label, href }) => <a key={href} className="game-topbar-action" href={href}>{label}</a>)}
+                <button type="button" className="game-topbar-action" onClick={onLeave}>Leave game</button>
+              </div>
             </section>
           )}
         </div>

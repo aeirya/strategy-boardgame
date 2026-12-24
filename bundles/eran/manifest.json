@@ -34,6 +34,11 @@
     "initialThreat": 2,
     "scoreTarget": 5,
     "maxRounds": 10,
+    "recruitCosts": {
+      "infantry": 2,
+      "cavalry": 4,
+      "artillery": 5
+    },
     "modes": {
       "three-houses": {
         "name": "Three Houses",

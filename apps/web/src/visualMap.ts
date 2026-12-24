@@ -107,14 +107,26 @@ areaRows.forEach((row, rowIndex) => {
   });
 });
 
+/** Labels sit on a hex near the middle of their area, avoiding labels that are already placed. */
+const labelByArea = new Map<string, MapPoint>();
+for (const areaId of [...areaOrder].sort((left, right) => ownedCenters[left].length - ownedCenters[right].length)) {
+  const middle = centroid(ownedCenters[areaId]);
+  const candidates = [...ownedCenters[areaId]].sort((left, right) => distanceSquared(left, middle) - distanceSquared(right, middle));
+  const free = candidates.find((point) => [...labelByArea.values()].every((label) => Math.abs(label[1] - point[1]) > hexRadius || Math.abs(label[0] - point[0]) > hexWidth * 1.9));
+  labelByArea.set(areaId, free ?? candidates[0]);
+}
+
 function generatedLayout(areaId: string) {
   const centers = ownedCenters[areaId];
   if (centers.length < 2) throw new Error(`Map area ${areaId} needs at least two grid cells for unit and order slots.`);
-  const label = centroid(centers);
-  const sorted = [...centers].sort((left, right) => distanceSquared(left, label) - distanceSquared(right, label));
-  const unitCount = Math.min(4, centers.length - 1);
-  const unitSlots = sorted.slice(0, unitCount);
-  const orderSlot = sorted.find((point) => !unitSlots.some((slot) => distanceSquared(point, slot) < 0.01)) ?? sorted.at(-1)!;
+  const label = labelByArea.get(areaId)!;
+  // Keep pieces off the label hex, and prefer other rows because labels are wide.
+  const slotCost = (point: MapPoint) => distanceSquared(point, label) + (Math.abs(point[1] - label[1]) < 1 ? hexWidth ** 2 : 0);
+  const free = centers.filter((point) => point !== label).sort((left, right) => slotCost(left) - slotCost(right));
+  // The two best spots go to units, the next to the order token, the rest to larger armies.
+  const orderIndex = Math.min(2, free.length - 1);
+  const orderSlot = orderIndex > 0 ? free[orderIndex] : label;
+  const unitSlots = free.filter((point) => point !== orderSlot).slice(0, 4);
   const area = areaById[areaId];
   const iconKinds = [
     area.objective === 2 ? "majorObjective" : area.objective === 1 ? "objective" : undefined,

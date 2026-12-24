@@ -34,13 +34,22 @@ pnpm dev
 
 The bundle compiler runs automatically before `dev`, `build`, `test`, and `typecheck`.
 
+## How a round plays
+
+1. **Planning** — each player secretly gives one order to every area holding their units.
+2. **Reveal** — all orders become visible.
+3. **Disrupt, advance, gather** — in each phase, players take turns resolving one order at a time. Entering an enemy area starts a battle; the loser's units there are destroyed. Gathering collects resources or recruits a unit in an objective area.
+4. **Cleanup** — orders return and the next round begins.
+
+A player wins by holding the target number of objective areas, or the most when the last round ends. Play solo against AI, or host a game and share its ID. Games on the server live in memory and end when it restarts.
+
 ## GitHub Pages demo
 
 The repository includes a GitHub Pages workflow for the Ērān demo:
 
 https://aeirya.github.io/strategy-boardgame/
 
-GitHub Pages cannot run the Fastify/WebSocket server, so the deployed demo uses the same rules engine and UI with a small browser-local transport layer. Games on the Pages build exist only in the current browser tab and are not multiplayer/networked. Local development continues to use the real server.
+GitHub Pages cannot run the Fastify/WebSocket server, so the deployed demo uses the same rules engine and UI with a small browser-local transport layer. Games on the Pages build exist only in the current browser tab (they survive a reload) and are not multiplayer/networked. Local development continues to use the real server.
 
 ## Bundle layout
 
