@@ -93,6 +93,11 @@ export function canUseOrder(orders: PlanningDraft, order: Order, specialLimit: n
   return specialUsed < specialLimit;
 }
 
+/** The other side of a two-sided order token. */
+export function flipOrder(order: Order): Order {
+  return order.special ? { kind: order.kind } : { kind: order.kind, special: true };
+}
+
 export function cycleOrder(order: Order, direction: 1 | -1, orders: PlanningDraft, specialLimit: number, excludingArea?: string) {
   const variants = orderFamilies.find((family) => family.kind === order.kind)?.variants ?? [];
   const index = variants.findIndex((variant) => ordersEqual(variant.order, order));
@@ -118,8 +123,10 @@ export function removeOrder(snapshot: DraftSnapshot, area: string): DraftSnapsho
 export function moveOrder(snapshot: DraftSnapshot, from: string, to: string, position?: [number, number]): DraftSnapshot {
   const moving = snapshot.orders[from];
   if (!moving || from === to) return snapshot;
-  const withoutSource = removeOrder(snapshot, from);
-  return placeOrder(withoutSource, to, moving, position);
+  const displaced = snapshot.orders[to];
+  const moved = placeOrder(removeOrder(snapshot, from), to, moving, position);
+  // Setting a token on an occupied territory swaps the two.
+  return displaced ? placeOrder(moved, from, displaced) : moved;
 }
 
 export function createHistory(present: DraftSnapshot = { orders: {}, positions: {} }): DraftHistory {

@@ -1,19 +1,21 @@
 import { specialOrderLimit, getLegalOrderPlacements, playerTheme, gameBundle, type Area, type GameState, type PlayerKey, type Order, type Unit } from "@tabletop/rules";
-import { useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent } from "react";
-import { canUseOrder, countOrder, orderFamilies, ordersEqual } from "./planningOrders";
-import { terrainTheme, visualMap, type MapPoint, type VisualMapArea } from "./visualMap";
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { boardStyleOptions, type BoardStyle } from "./boardStyle";
+import { layoutUnits, tileCenter, type Placement } from "./placement";
+import type { UnitSpot } from "./useTokenHandling";
+import { usePieceMotion } from "./pieceMotion";
+import { canUseOrder, orderFamilies } from "./planningOrders";
+import { terrainTheme, visualMap, type MapPoint, type VisualMapArea, visualHexGrid } from "./visualMap";
 import { FaceDownIcon, FeatureIcon, OrderIcon, UnitIcon } from "./icons";
 import { getAreaHighlight, isActionSpotlightActive, isAdvanceInteraction, isUnitAssignedToAdvance, isUnitSelected, projectedAdvanceUnits, type InteractionMode } from "./interaction";
-import { orderKinds, orderLabel, orderModifierLabel, unitLabel } from "./labels";
+import { orderLabel, orderModifierLabel, unitLabel } from "./labels";
 import { buildVisualAreasFromDraft, type MapEditorDraft } from "./mapDraft";
 
-export const showRegionNamesStorageKey = "tabletop-show-region-names";
+export const showRegionNamesStorageKey = "tabletop-region-names";
 
 const defaultCamera = { zoom: 0.94, pan: { x: -20, y: 120 } };
 // The sea reaches past the view box so wide or tall windows have no visible letterbox.
 const seaBounds = { x: -visualMap.width, y: -visualMap.height, width: visualMap.width * 3, height: visualMap.height * 3 };
-
-const orderTokenPool = orderFamilies.flatMap((family) => family.variants);
 
 export type RegionNameMode = "off" | "three" | "important" | "empty" | "abbreviated" | "full";
 
@@ -27,6 +29,10 @@ const regionNameModeOptions: Array<{ value: RegionNameMode; label: string }> = [
 ];
 
 type BoardProps = {
+  boardStyle: BoardStyle;
+  placement: Placement;
+  carryTile: string;
+  onBoardStyleChange: (style: BoardStyle) => void;
   currentPlayerKey?: PlayerKey;
   interaction: InteractionMode;
   localOrders: Record<string, Order>;
@@ -45,12 +51,16 @@ type BoardProps = {
   onDismissOrderPicker: () => void;
   onPatternOpacityChange: (opacity: number) => void;
   onOrderCursorPreviewChange: (enabled: boolean) => void;
-  onMoveLocalOrder: (from: string, to: string, position?: MapPoint) => void;
+  /** Territories the carried token may land on, while one is carried. */
+  carryLegal?: string[];
+  carryOver: string;
+  onLiftOrder: (event: ReactPointerEvent, areaId: string) => void;
+  onLiftUnit: (event: ReactPointerEvent, from: string, unit: Unit, index: number, spot: UnitSpot) => void;
   onPlaceOrder: (areaId: string, order: Order, position?: MapPoint) => void;
   onRegionBorderWidthChange: (width: number) => void;
   onRegionNameModeChange: (mode: RegionNameMode) => void;
   onRegionNoiseChange: (intensity: number) => void;
-  onRemoveLocalOrder: (areaId: string) => void;
+  onFlipLocalOrder: (areaId: string) => void;
   onSelect: (area: string) => void;
   onSelectOrder: (order: Order | null) => void;
   onStrongRegionBordersChange: (enabled: boolean) => void;
@@ -58,6 +68,8 @@ type BoardProps = {
 };
 
 type MapControlsProps = {
+  boardStyle: BoardStyle;
+  onBoardStyleChange: (style: BoardStyle) => void;
   canFocus: boolean;
   patternOpacity: number;
   regionBorderWidth: number;
@@ -78,6 +90,8 @@ type MapControlsProps = {
 };
 
 type MapPiecesLayerProps = {
+  boardStyle: BoardStyle;
+  placement: Placement;
   currentPlayerKey?: PlayerKey;
   interaction: InteractionMode;
   localOrders: Record<string, Order>;
@@ -86,22 +100,21 @@ type MapPiecesLayerProps = {
   state: GameState;
   visualAreas: VisualMapArea[];
   onOpenOrderMenu: (areaId: string) => void;
-  onOrderDragStart: (areaId: string, order: Order) => void;
-  onRemoveLocalOrder: (areaId: string) => void;
+  onLiftOrder: (event: ReactPointerEvent, areaId: string) => void;
+  onLiftUnit: (event: ReactPointerEvent, from: string, unit: Unit, index: number, spot: UnitSpot) => void;
+  onFlipLocalOrder: (areaId: string) => void;
   onUnitSelect: (areaId: string, unit: Unit, index: number) => void;
+  selectedOrder: Order | null;
 };
 
 type MapRegionPiecesProps = Omit<MapPiecesLayerProps, "visualAreas"> & {
   region: VisualMapArea;
 };
 
-export function Board({ currentPlayerKey, interaction, localOrders, localOrderPositions, mapDraft, orderCursorPreview, patternOpacity, playerId, regionBorderWidth, regionNoise, regionNameMode, selectedOrder, strongRegionBorders, state, selectedArea, onDismissOrderPicker, onMoveLocalOrder, onOrderCursorPreviewChange, onPatternOpacityChange, onPlaceOrder, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onRemoveLocalOrder, onSelect, onSelectOrder, onStrongRegionBordersChange, onUnitSelect }: BoardProps) {
+export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, currentPlayerKey, interaction, localOrders, localOrderPositions, mapDraft, orderCursorPreview, patternOpacity, playerId, regionBorderWidth, regionNoise, regionNameMode, selectedOrder, strongRegionBorders, state, selectedArea, carryLegal, carryOver, onDismissOrderPicker, onLiftOrder, onLiftUnit, onOrderCursorPreviewChange, onPatternOpacityChange, onPlaceOrder, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onFlipLocalOrder, onSelect, onSelectOrder, onStrongRegionBordersChange, onUnitSelect }: BoardProps) {
   const [zoom, setZoom] = useState(defaultCamera.zoom);
   const [pan, setPan] = useState(defaultCamera.pan);
   const [dragStart, setDragStart] = useState<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const [draggedOrder, setDraggedOrder] = useState<Order | null>(null);
-  const [draggedFrom, setDraggedFrom] = useState("");
-  const [dropTarget, setDropTarget] = useState("");
   const [hoveredArea, setHoveredArea] = useState("");
   const draggedMap = useRef(false);
   const [cursorPoint, setCursorPoint] = useState<MapPoint | null>(null);
@@ -112,6 +125,8 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
   const planningTargets = getLegalOrderPlacements(state, playerId).map((placement) => placement.area);
   const noiseScale = regionNoise / 100;
   const spotlightActive = isActionSpotlightActive(state, interaction);
+  const boardRef = useRef<HTMLDivElement>(null);
+  usePieceMotion(boardRef, state.units);
   const resetView = () => {
     setZoom(defaultCamera.zoom);
     setPan(defaultCamera.pan);
@@ -131,16 +146,6 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
     setPan({ x: 600 - x * 1.45, y: 430 - y * 1.45 });
   }
 
-  function canDropOrder(areaId: string) {
-    return state.phase === "planning" && !!draggedOrder && planningTargets.includes(areaId);
-  }
-
-  function mapPointFromEvent(event: MouseEvent<SVGGElement> | DragEvent<SVGGElement>): MapPoint {
-    const svg = event.currentTarget.ownerSVGElement;
-    if (!svg) return [0, 0];
-    return mapPointFromSvgEvent(event, svg);
-  }
-
   function mapPointFromSvgEvent(event: { clientX: number; clientY: number }, svg: SVGSVGElement): MapPoint {
     const point = svg.createSVGPoint();
     point.x = event.clientX;
@@ -153,7 +158,8 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
 
   return (
     <div
-      className="board-engine"
+      ref={boardRef}
+      className={`board-engine lines-${boardStyle.tileLines} highlight-${boardStyle.highlight}`}
       style={{
         "--terrain-opacity": patternOpacity / 100,
         "--region-outline-width": regionBorderWidth
@@ -161,11 +167,11 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
     >
       <div className="board-topbar">
         <div>
-          <p className="eyebrow">Interactive Map</p>
-          <strong>{selectedArea ? state.areas[selectedArea].name : "Select a territory"}</strong>
-          {hoveredRegion && hoveredRegion.id !== selectedArea && <span>{regionDisplayName(hoveredRegion, state)}</span>}
+          {hoveredRegion && <strong>{regionDisplayName(hoveredRegion, state)}</strong>}
         </div>
         <MapControls
+          boardStyle={boardStyle}
+          onBoardStyleChange={onBoardStyleChange}
           canFocus={!!selectedRegion}
           patternOpacity={patternOpacity}
           regionBorderWidth={regionBorderWidth}
@@ -225,6 +231,10 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
         onPointerUp={() => setDragStart(null)}
       >
         <defs>
+          <radialGradient id="boxwood" cx="38%" cy="32%" r="75%">
+            <stop offset="0%" stopColor="#f6e2b8" />
+            <stop offset="100%" stopColor="#c29a5e" />
+          </radialGradient>
           <radialGradient id="mapLight" cx="47%" cy="42%" r="70%">
             <stop offset="0%" stopColor="#f2c878" stopOpacity="0.42" />
             <stop offset="58%" stopColor="#20333a" stopOpacity="0.12" />
@@ -278,8 +288,8 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
               const isAdvanceOrigin = isAdvanceInteraction(interaction) && interaction.selectedUnits.length > 0 && interaction.from === region.id;
               const highlight = area ? (state.combat?.area === region.id ? "combat-target" : getAreaHighlight(state, playerId, interaction, region.id)) : "";
               const isDimmed = spotlightActive && area && !highlight && !isSelected && !isHovered;
-              const isDragLegal = state.phase === "planning" && !!draggedOrder && planningTargets.includes(region.id);
-              const isDropTarget = dropTarget === region.id && canDropOrder(region.id);
+              const isDragLegal = !!carryLegal?.includes(region.id);
+              const isDropTarget = carryOver === region.id;
               const isLocalOrder = !!localOrders[region.id] && state.phase === "planning";
               const isHiddenOrder = !!order && state.phase === "planning" && !isLocalOrder && !units.some((unit) => unit.playerKey === currentPlayerKey);
               const tooltip = area ? areaTooltip(area, units, order, owner, isHiddenOrder) : regionDisplayName(region, state);
@@ -298,34 +308,11 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
                   role={area ? "button" : "img"}
                   tabIndex={area ? 0 : undefined}
                   onBlur={() => setHoveredArea((current) => current === region.id ? "" : current)}
-                  onDragEnter={() => {
-                    if (area && canDropOrder(region.id)) setDropTarget(region.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dropTarget === region.id) setDropTarget("");
-                  }}
-                  onDragOver={(event) => {
-                    if (!area || !canDropOrder(region.id)) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "copy";
-                    setDropTarget(region.id);
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const payload = event.dataTransfer.getData("application/json");
-                    const order = payload ? safeParseOrder(payload) : draggedOrder;
-                    setDropTarget("");
-                    setDraggedOrder(null);
-                    if (area && order && planningTargets.includes(region.id)) {
-                      if (draggedFrom) onMoveLocalOrder(draggedFrom, region.id, mapPointFromEvent(event));
-                      else onPlaceOrder(region.id, order, mapPointFromEvent(event));
-                    }
-                    setDraggedFrom("");
-                  }}
                   onClick={(event) => {
                     event.stopPropagation();
                     if (area && selectedOrder && state.phase === "planning" && planningTargets.includes(region.id)) {
-                      onPlaceOrder(region.id, selectedOrder, mapPointFromEvent(event));
+                      const clicked = (event.target as Element).getAttribute("points");
+                      onPlaceOrder(region.id, selectedOrder, clicked ? tileCenter(clicked) : undefined);
                       return;
                     }
                     if (area) onSelect(region.id);
@@ -347,7 +334,7 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
                   {region.tiles.map((points, index) => (
                     <polygon key={`${region.id}-texture-${index}`} className="terrain-texture" points={points} />
                   ))}
-                  {strongRegionBorders && regionBoundaryLines(region).map((line, index) => (
+                  {(strongRegionBorders || boardStyle.tileLines !== "full") && regionBoundaryLines(region).map((line, index) => (
                     <line
                       key={`${region.id}-outline-${index}`}
                       className={`region-outline ${isSeaSeaBoundary(region, line, visualAreas) ? "sea-sea" : "default"}`}
@@ -361,7 +348,10 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
               );
             })}
           </g>
+          {carryTile && <polygon className="drop-tile" points={carryTile} />}
           <MapPiecesLayer
+            boardStyle={boardStyle}
+            placement={placement}
             currentPlayerKey={currentPlayerKey}
             interaction={interaction}
             localOrders={localOrders}
@@ -370,12 +360,11 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
             state={state}
             visualAreas={visualAreas}
             onOpenOrderMenu={(areaId) => onSelect(areaId)}
-            onOrderDragStart={(areaId, order) => {
-              setDraggedFrom(areaId);
-              setDraggedOrder(order);
-            }}
-            onRemoveLocalOrder={onRemoveLocalOrder}
+            onLiftOrder={onLiftOrder}
+            onLiftUnit={onLiftUnit}
+            onFlipLocalOrder={onFlipLocalOrder}
             onUnitSelect={onUnitSelect}
+            selectedOrder={selectedOrder}
           />
           {state.phase === "planning" && interaction.type === "placingOrder" && interaction.areaId && boardVisualAreasById[interaction.areaId] && (
             <RadialOrderMenu
@@ -401,25 +390,9 @@ export function Board({ currentPlayerKey, interaction, localOrders, localOrderPo
         <rect className="map-vignette" {...seaBounds} />
       </svg>
 
-      {state.phase === "planning" && (
-        <OrderTray
-          localOrders={localOrders}
-          playerId={playerId}
-          selectedOrder={selectedOrder}
-          state={state}
-          onSelect={onSelectOrder}
-          onDragEnd={() => {
-            setDraggedOrder(null);
-            setDraggedFrom("");
-            setDropTarget("");
-          }}
-          onDragStart={setDraggedOrder}
-        />
-      )}
-
       <div className="board-bottombar">
         <span>Drag map to pan</span>
-        <span>{selectedOrder ? `Placing ${orderLabel(selectedOrder.kind)}${selectedOrder.special ? " special" : ""}` : state.phase === "planning" ? "Click a highlighted territory to choose its order" : "Click a highlighted territory to act"}</span>
+        <span>{selectedOrder ? `Placing ${orderLabel(selectedOrder.kind)}${selectedOrder.special ? " special" : ""}` : state.phase === "planning" ? "Tap a territory to choose its order" : "Drag your pieces to act"}</span>
         <span>{Math.round(zoom * 100)}%</span>
       </div>
     </div>
@@ -443,7 +416,7 @@ function MapRegionAnchors({ hoveredRegion, selectedRegion, state }: { hoveredReg
   );
 }
 
-function MapControls({ canFocus, orderCursorPreview, patternOpacity, regionBorderWidth, regionNoise, regionNameMode, strongRegionBorders, onFocus, onOrderCursorPreviewChange, onPatternOpacityChange, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onResetView, onStrongRegionBordersChange, onZoomIn, onZoomOut }: MapControlsProps) {
+function MapControls({ boardStyle, onBoardStyleChange, canFocus, orderCursorPreview, patternOpacity, regionBorderWidth, regionNoise, regionNameMode, strongRegionBorders, onFocus, onOrderCursorPreviewChange, onPatternOpacityChange, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onResetView, onStrongRegionBordersChange, onZoomIn, onZoomOut }: MapControlsProps) {
   return (
     <div className="map-controls">
       <button onClick={onZoomOut}>-</button>
@@ -453,6 +426,14 @@ function MapControls({ canFocus, orderCursorPreview, patternOpacity, regionBorde
       <details className="map-settings">
         <summary>Map</summary>
         <div className="map-settings-menu">
+          {Object.entries(boardStyleOptions).map(([key, option]) => (
+            <label key={key}>
+              {option.label}
+              <select value={boardStyle[key as keyof BoardStyle]} onChange={(event) => onBoardStyleChange({ ...boardStyle, [key]: event.target.value })}>
+                {Object.entries(option.choices).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          ))}
           <label>
             Names
             <select value={regionNameMode} onChange={(event) => onRegionNameModeChange(event.target.value as RegionNameMode)}>
@@ -513,11 +494,13 @@ function MapControls({ canFocus, orderCursorPreview, patternOpacity, regionBorde
   );
 }
 
-function MapPiecesLayer({ currentPlayerKey, interaction, localOrders, localOrderPositions, regionNameMode, state, visualAreas, onOpenOrderMenu, onOrderDragStart, onRemoveLocalOrder, onUnitSelect }: MapPiecesLayerProps) {
+function MapPiecesLayer({ boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, regionNameMode, state, visualAreas, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapPiecesLayerProps) {
   return (
     <g className="map-pieces">
       {visualAreas.map((region) => (
         <MapRegionPieces
+          boardStyle={boardStyle}
+          placement={placement}
           key={`${region.id}-pieces`}
           currentPlayerKey={currentPlayerKey}
           interaction={interaction}
@@ -527,16 +510,18 @@ function MapPiecesLayer({ currentPlayerKey, interaction, localOrders, localOrder
           region={region}
           state={state}
           onOpenOrderMenu={onOpenOrderMenu}
-          onOrderDragStart={onOrderDragStart}
-          onRemoveLocalOrder={onRemoveLocalOrder}
+          onLiftOrder={onLiftOrder}
+          onLiftUnit={onLiftUnit}
+            onFlipLocalOrder={onFlipLocalOrder}
           onUnitSelect={onUnitSelect}
+          selectedOrder={selectedOrder}
         />
       ))}
     </g>
   );
 }
 
-function MapRegionPieces({ currentPlayerKey, interaction, localOrders, localOrderPositions, region, regionNameMode, state, onOpenOrderMenu, onOrderDragStart, onRemoveLocalOrder, onUnitSelect }: MapRegionPiecesProps) {
+function MapRegionPieces({ boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, region, regionNameMode, state, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapRegionPiecesProps) {
   const area = state.areas[region.id];
   const units = area ? projectedAdvanceUnits(state, interaction, region.id) : [];
   const owner = area ? state.control[region.id] ?? units[0]?.playerKey : undefined;
@@ -544,12 +529,16 @@ function MapRegionPieces({ currentPlayerKey, interaction, localOrders, localOrde
   const isLocalOrder = !!localOrders[region.id] && state.phase === "planning";
   const isHiddenOrder = !!order && state.phase === "planning" && !isLocalOrder && !units.some((unit) => unit.playerKey === currentPlayerKey);
   const label = regionLabel(region, area, units, order, regionNameMode);
-  const orderPosition = localOrderPositions[region.id] ?? region.orderSlot;
   const canPlanHere = state.phase === "planning" && !!currentPlayerKey && units.some((unit) => unit.playerKey === currentPlayerKey);
+  const orderPosition = localOrderPositions[region.id] ?? placement.orders[region.id] ?? region.orderSlot;
+  // Preferred unit slots first, then every other tile of the territory except the one under its name.
+  const spare = region.tiles.map(tileCenter).filter((tile) => Math.hypot(tile[0] - region.label[0], tile[1] - region.label[1]) > 1);
+  const unitTiles = area ? layoutUnits(region.id, units, placement.units, [...region.unitSlots, ...spare], order || canPlanHere ? [orderPosition] : []) : [];
+  const isReadyDisrupt = state.phase === "disrupt" && order?.kind === "disrupt" && !!currentPlayerKey && state.pending?.playerKey === currentPlayerKey && units.some((unit) => unit.playerKey === currentPlayerKey);
 
   return (
-    <g style={{ "--playerKey": owner ? playerTheme[owner].color : "#b08b58" } as CSSProperties}>
-      {owner && units.length > 0 && <circle className="control-ring" cx={region.unitSlots[0][0]} cy={region.unitSlots[0][1]} r="32" />}
+    <g data-area={area ? region.id : undefined} style={{ "--playerKey": owner ? playerTheme[owner].color : "#b08b58" } as CSSProperties}>
+      {owner && units.length > 0 && <circle className="control-ring" cx={unitTiles[0]?.[0]} cy={unitTiles[0]?.[1]} r="41" />}
       {label && <TerritoryLabel compact={label.compact} label={label.text} position={region.label} />}
       {area && <FeatureIcons area={area} icons={featureIconsNearLabel(area, region)} fallback={[region.label[0], region.label[1] + 24]} />}
       {area && (
@@ -557,12 +546,17 @@ function MapRegionPieces({ currentPlayerKey, interaction, localOrders, localOrde
           areaId={region.id}
           interaction={interaction}
           units={units}
-          slots={region.unitSlots}
+          slots={unitTiles}
+          shape={boardStyle.pieces}
+          state={state}
+          currentPlayerKey={currentPlayerKey}
+          onLiftUnit={onLiftUnit}
+          onOpen={() => onOpenOrderMenu(region.id)}
           onUnitSelect={onUnitSelect}
         />
       )}
-      {canPlanHere && !order && <OrderAnchorMarker playerKey={currentPlayerKey} position={region.orderSlot} onOpen={() => onOpenOrderMenu(region.id)} />}
-      {order && <SvgOrder hidden={isHiddenOrder} local={isLocalOrder} order={order} x={orderPosition[0]} y={orderPosition[1]} onOpen={isLocalOrder ? () => onOpenOrderMenu(region.id) : undefined} onRemove={isLocalOrder ? () => onRemoveLocalOrder(region.id) : undefined} onDragStart={isLocalOrder ? () => onOrderDragStart(region.id, order) : undefined} />}
+      {canPlanHere && !order && <OrderAnchorMarker playerKey={currentPlayerKey} position={orderPosition} onOpen={() => onOpenOrderMenu(region.id)} />}
+      {order && <SvgOrder hidden={isHiddenOrder} local={isLocalOrder} order={order} x={orderPosition[0]} y={orderPosition[1]} onOpen={isLocalOrder && selectedOrder ? () => onOpenOrderMenu(region.id) : undefined} onFlip={isLocalOrder ? () => onFlipLocalOrder(region.id) : undefined} onLift={isLocalOrder || isReadyDisrupt ? (event) => onLiftOrder(event, region.id) : undefined} />}
     </g>
   );
 }
@@ -639,7 +633,7 @@ export function loadRegionNameMode(): RegionNameMode {
   const saved = window.localStorage.getItem(showRegionNamesStorageKey);
   if (saved === "true") return "abbreviated";
   if (saved === "false") return "three";
-  return regionNameModeOptions.some((option) => option.value === saved) ? saved as RegionNameMode : "abbreviated";
+  return regionNameModeOptions.some((option) => option.value === saved) ? saved as RegionNameMode : "off";
 }
 
 type Rgb = [number, number, number];
@@ -733,104 +727,6 @@ function edgeKey(a: MapPoint, b: MapPoint) {
   return first < second ? `${first}|${second}` : `${second}|${first}`;
 }
 
-function OrderTray({ localOrders, playerId, selectedOrder, state, onDragEnd, onDragStart, onSelect }: {
-  localOrders: Record<string, Order>;
-  playerId: string;
-  selectedOrder: Order | null;
-  state: GameState;
-  onDragEnd: () => void;
-  onDragStart: (order: Order) => void;
-  onSelect: (order: Order | null) => void;
-}) {
-  const player = state.players.find((candidate) => candidate.id === playerId);
-  const enabled = !!player && state.pending?.playerKey === player.playerKey;
-  const specialLimit = player ? specialOrderLimit(state, player.playerKey) : 0;
-  const usedSpecial = Object.values(localOrders).filter((order) => order.special).length;
-  return (
-    <aside className="order-tray" aria-label="Available order tokens">
-      <div className="tray-heading">
-        <p className="eyebrow">Orders</p>
-        <strong>{usedSpecial}/{specialLimit} special</strong>
-      </div>
-      <div className="special-meter" aria-label={`${usedSpecial} of ${specialLimit} special orders used`}>
-        {Array.from({ length: Math.max(1, specialLimit) }, (_, index) => (
-          <span key={index} className={index < usedSpecial ? "used" : ""} />
-        ))}
-      </div>
-      {orderKinds.map((kind) => {
-        const normalToken = orderTokenPool.find((token) => token.order.kind === kind && !token.order.special);
-        const specialToken = orderTokenPool.find((token) => token.order.kind === kind && token.order.special);
-        if (!normalToken) return null;
-        const normalUsed = countOrder(localOrders, normalToken.order);
-        const normalRemaining = Math.max(0, normalToken.count - normalUsed);
-        const normalSelected = ordersEqual(selectedOrder, normalToken.order);
-        const normalDisabled = !enabled || normalRemaining <= 0;
-        const specialUsed = specialToken ? countOrder(localOrders, specialToken.order) : 0;
-        const specialRemaining = specialToken ? Math.max(0, specialToken.count - specialUsed) : 0;
-        const specialSelected = ordersEqual(selectedOrder, specialToken?.order);
-        const specialBlocked = !!specialToken && usedSpecial >= specialLimit && !specialSelected;
-        const specialDisabled = !enabled || !specialToken || specialRemaining <= 0 || specialBlocked;
-        return (
-          <div key={kind} className="tray-group">
-            <span className="tray-group-label">{orderLabel(kind)}</span>
-            <div className="tray-token-row">
-              <button
-                className={`tray-token ${kind} ${normalSelected ? "selected" : ""}`}
-                disabled={normalDisabled}
-                draggable={!normalDisabled}
-                onDragEnd={onDragEnd}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData("application/json", JSON.stringify(normalToken.order));
-                  event.dataTransfer.effectAllowed = "copy";
-                  onDragStart(normalToken.order);
-                }}
-                onClick={() => onSelect(normalSelected ? null : normalToken.order)}
-                title={`${orderLabel(kind)}${normalToken.modifier ? ` ${normalToken.modifier}` : ""}: ${normalRemaining} remaining`}
-              >
-                <span className="tray-token-stack" aria-hidden="true">
-                  {Array.from({ length: Math.max(1, normalRemaining) }, (_, index) => (
-                    <span key={index} style={{ "--stack-index": index } as CSSProperties} />
-                  ))}
-                </span>
-                <span className="tray-token-art">
-                  <svg viewBox="-24 -24 48 48" aria-hidden="true"><OrderIcon kind={kind} /></svg>
-                  {normalToken.modifier && <b>{normalToken.modifier}</b>}
-                </span>
-                <span className="token-meta">
-                  <small>x{normalRemaining}</small>
-                </span>
-              </button>
-              {specialToken && (
-                <button
-                  className={`buffed-option ${specialSelected ? "selected" : ""}`}
-                  disabled={specialDisabled}
-                  draggable={!specialDisabled}
-                  onDragEnd={onDragEnd}
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData("application/json", JSON.stringify(specialToken.order));
-                    event.dataTransfer.effectAllowed = "copy";
-                    onDragStart(specialToken.order);
-                  }}
-                  onClick={() => onSelect(specialSelected ? null : specialToken.order)}
-                  title={`Buffed ${orderLabel(kind)}${specialToken.modifier ? ` ${specialToken.modifier}` : ""}: ${specialRemaining} remaining`}
-                >
-                  <span className="buffed-stack" aria-hidden="true">
-                    {Array.from({ length: Math.max(1, specialRemaining) }, (_, index) => (
-                      <span key={index} style={{ "--stack-index": index } as CSSProperties} />
-                    ))}
-                  </span>
-                  <svg viewBox="-24 -24 48 48" aria-hidden="true"><OrderIcon kind={kind} special /></svg>
-                  {specialToken.modifier && <b>{specialToken.modifier}</b>}
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </aside>
-  );
-}
-
 function FeatureIcons({ area, icons, fallback }: { area: Area; icons?: { objective?: MapPoint; majorObjective?: MapPoint; resourceSite?: MapPoint; capacity?: MapPoint }; fallback: MapPoint }) {
   const objective = area.objective === 2 ? icons?.majorObjective : icons?.objective;
   const resourceSite = icons?.resourceSite;
@@ -840,7 +736,7 @@ function FeatureIcons({ area, icons, fallback }: { area: Area; icons?: { objecti
   return (
     <g className="feature-icons">
       {area.objective > 0 && (
-        <g className="feature-marker objective-marker" transform={`translate(${objective?.[0] ?? fallback[0] - 28} ${objective?.[1] ?? fallback[1]})`}>
+        <g className="feature-marker objective-marker" transform={`translate(${objective?.[0] ?? fallback[0] - 28} ${objective?.[1] ?? fallback[1]}) scale(1.35)`}>
           <FeatureIcon kind={area.objective === 2 ? "majorObjective" : "objective"} />
         </g>
       )}
@@ -858,48 +754,59 @@ function FeatureIcons({ area, icons, fallback }: { area: Area; icons?: { objecti
   );
 }
 
-function SvgUnits({ areaId, interaction, units, slots, onUnitSelect }: {
+function SvgUnits({ shape, areaId, currentPlayerKey, interaction, state, units, slots, onLiftUnit, onOpen, onUnitSelect }: {
   areaId: string;
+  currentPlayerKey?: PlayerKey;
   interaction: InteractionMode;
+  state: GameState;
   units: Unit[];
   slots: MapPoint[];
+  shape: BoardStyle["pieces"];
+  onLiftUnit: (event: ReactPointerEvent, from: string, unit: Unit, index: number, spot: UnitSpot) => void;
+  onOpen: () => void;
   onUnitSelect: (areaId: string, unit: Unit, index: number) => void;
 }) {
   const isAdvanceSource = (interaction.type === "selectingUnits" || interaction.type === "selectingAdvanceDestination") && interaction.from === areaId;
   const selectedUnits = isAdvanceSource ? interaction.selectedUnits : [];
-  const radius = isAdvanceSource ? 24 : 16;
-  const [centerX, centerY] = slots[0];
+  const radius = visualHexGrid.hexRadius * (shape === "hex" ? 0.88 : 0.8);
+  // Units drafted to march here are shown after the ones already present; remember where each came from.
+  const resident = state.units[areaId]?.length ?? 0;
+  const arrivals = isAdvanceInteraction(interaction) && interaction.from !== areaId
+    ? interaction.moves.filter((move) => move.to === areaId).flatMap((move) => move.units.map((unit) => ({ from: interaction.from, index: unit.index })))
+    : [];
   return (
     <g className={`svg-units ${isAdvanceSource ? "expanded" : ""}`}>
       {units.map((unit, index) => {
         const selected = isUnitSelected(selectedUnits, unit.type, index);
         const assigned = isUnitAssignedToAdvance(interaction, areaId, unit.type, index);
-        // Small areas have few slots: fan extra units out instead of stacking them exactly.
-        const overflow = Math.floor(index / slots.length);
-        const slot: MapPoint = [slots[index % slots.length][0], slots[index % slots.length][1] - overflow * 28];
-        const x = isAdvanceSource
-          ? centerX + Math.cos((Math.PI * 2 * index) / Math.max(units.length, 1) - Math.PI / 2) * 56
-          : slot[0];
-        const y = isAdvanceSource
-          ? centerY + Math.sin((Math.PI * 2 * index) / Math.max(units.length, 1) - Math.PI / 2) * 42 - (selected ? 16 : 0)
-          : slot[1];
+        const home = index >= resident ? arrivals[index - resident] : { from: areaId, index };
+        const mine = unit.playerKey === currentPlayerKey && !state.combat && !state.winner;
+        const liftable = mine && !!home && !assigned;
+        const [x, y] = slots[index];
+        const peers = slots.filter((_, other) => units[other].type === unit.type && units[other].playerKey === unit.playerKey);
         return (
           <g
             key={`${unit.playerKey}-${unit.type}-${index}`}
-            className={`unit-token ${isAdvanceSource && !assigned ? "selectable" : ""} ${selected ? "selected" : ""} ${assigned ? "assigned" : ""}`}
+            className={`unit-token ${isAdvanceSource && !assigned ? "selectable" : ""} ${liftable ? "liftable" : ""} ${selected ? "selected" : ""} ${assigned ? "assigned" : ""} ${index >= resident ? "arriving" : ""}`}
+            data-liftable={liftable || undefined}
+            data-piece={`${unit.playerKey}:${unit.type}`}
+            data-x={x}
+            data-y={y}
             onClick={(event) => {
-              if (!isAdvanceSource || assigned) return;
               event.stopPropagation();
-              onUnitSelect(areaId, unit, index);
+              if (isAdvanceSource) {
+                if (!assigned) onUnitSelect(areaId, unit, index);
+              } else onOpen();
             }}
             onPointerDown={(event) => {
-              if (isAdvanceSource) event.stopPropagation();
+              if (liftable) onLiftUnit(event, home.from, unit, home.index, { areaId, at: slots[index], peers });
+              else if (isAdvanceSource) event.stopPropagation();
             }}
             style={{ "--playerKey": playerTheme[unit.playerKey].color } as CSSProperties}
           >
-            <circle className="unit-hitbox" cx={x} cy={y} r={radius + 11} />
-            <circle cx={x} cy={y} r={radius} />
-            <g className="unit-icon" transform={`translate(${x} ${y}) scale(${radius / 18})`}>
+            <circle className="unit-hitbox" cx={x} cy={y} r={radius} />
+            <PieceBody shape={shape} x={x} y={y} radius={radius} />
+            <g className="unit-icon" transform={`translate(${x} ${y}) scale(${radius / 21})`}>
               <UnitIcon type={unit.type} />
             </g>
           </g>
@@ -909,11 +816,30 @@ function SvgUnits({ areaId, interaction, units, slots, onUnitSelect }: {
   );
 }
 
+/** A shadow, an edge for thickness and a face, either a hex that fills its tile or a disc. */
+function PieceBody({ shape, x, y, radius }: { shape: BoardStyle["pieces"]; x: number; y: number; radius: number }) {
+  const layers = [["token-shadow", 7], ["token-edge", 5], ["token-top", 0]] as const;
+  return (
+    <>
+      {layers.map(([className, drop]) => shape === "hex"
+        ? <polygon key={className} className={className} points={hexPoints(x, y + drop, radius)} />
+        : <circle key={className} className={className} cx={x} cy={y + drop} r={radius} />)}
+    </>
+  );
+}
+
+function hexPoints(x: number, y: number, radius: number) {
+  return Array.from({ length: 6 }, (_, corner) => {
+    const angle = Math.PI / 3 * corner - Math.PI / 2;
+    return `${x + radius * Math.cos(angle)},${y + radius * Math.sin(angle)}`;
+  }).join(" ");
+}
+
 function OrderAnchorMarker({ playerKey, position, onOpen }: { playerKey: PlayerKey; position: MapPoint; onOpen: () => void }) {
   return (
     <g className="order-anchor-marker" role="button" aria-label={`Choose order for ${playerTheme[playerKey].label}`} tabIndex={0} transform={`translate(${position[0]} ${position[1]})`} onClick={(event) => { event.stopPropagation(); onOpen(); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } }}>
-      <circle className="order-anchor-hitbox" r="25" />
-      <circle className="order-anchor-disc" r="14" />
+      <circle className="order-anchor-hitbox" r="34" />
+      <circle className="order-anchor-disc" r="26" />
       <text y="5">{playerTheme[playerKey].sigil}</text>
     </g>
   );
@@ -946,45 +872,43 @@ function RadialOrderMenu({ currentOrder, localOrders, position, specialLimit, on
   );
 }
 
-function SvgOrder({ hidden, local, order, x, y, onOpen, onRemove, onDragStart }: { hidden?: boolean; local?: boolean; order: Order; x: number; y: number; onOpen?: () => void; onRemove?: () => void; onDragStart?: () => void }) {
+function SvgOrder({ hidden, local, order, x, y, onOpen, onFlip, onLift }: { hidden?: boolean; local?: boolean; order: Order; x: number; y: number; onOpen?: () => void; onFlip?: () => void; onLift?: (event: ReactPointerEvent) => void }) {
   return (
     <g
-      className={`svg-order ${order.kind} ${hidden ? "hidden-order" : ""} ${local ? "local-order" : ""}`}
-      {...(onDragStart ? { draggable: "true" } : {})}
+      // A new key replays the set-down animation when the token changes.
+      key={`${order.kind}-${!!order.special}`}
+      className={`svg-order ${order.kind} ${order.special ? "special" : ""} ${hidden ? "hidden-order" : ""} ${local ? "local-order" : ""} ${onLift ? "liftable" : ""}`}
+      data-liftable={onLift ? true : undefined}
       onClick={(event) => {
         if (!onOpen) return;
         event.stopPropagation();
         onOpen();
       }}
-      onContextMenu={(event) => { if (onRemove) { event.preventDefault(); event.stopPropagation(); onRemove(); } }}
-      onDragStart={(event) => { if (onDragStart) { event.dataTransfer.setData("application/json", JSON.stringify(order)); event.dataTransfer.effectAllowed = "move"; onDragStart(); } }}
+      onDoubleClick={(event) => { if (onFlip) { event.stopPropagation(); onFlip(); } }}
+      onContextMenu={(event) => { if (onFlip) { event.preventDefault(); event.stopPropagation(); onFlip(); } }}
       onPointerDown={(event) => {
-        if (onOpen) event.stopPropagation();
+        if (onLift) {
+          event.stopPropagation();
+          onLift(event);
+        } else if (onOpen) event.stopPropagation();
       }}
     >
-      <circle cx={x} cy={y} r="24" />
+      <ellipse className="token-shadow" cx={x} cy={y + 8} rx="31" ry="26" />
+      <circle className="token-edge" cx={x} cy={y + 4} r="31" />
+      <circle className="token-body" cx={x} cy={y} r="31" />
       {hidden ? <FaceDownIcon x={x} y={y} /> : (
-        <g className="order-icon" transform={`translate(${x} ${y})`}>
+        <g className="order-icon" transform={`translate(${x} ${y}) scale(1.3)`}>
           <OrderIcon kind={order.kind} special={order.special} />
         </g>
       )}
       {!hidden && orderModifierLabel(order) && (
-        <g className="modifier-badge" transform={`translate(${x + 17} ${y + 17})`}>
+        <g className="modifier-badge" transform={`translate(${x + 22} ${y + 22}) scale(1.35)`}>
           <circle r="9" />
           <text y="4">{orderModifierLabel(order)}</text>
         </g>
       )}
     </g>
   );
-}
-
-function safeParseOrder(payload: string): Order | null {
-  try {
-    const parsed = JSON.parse(payload) as Partial<Order>;
-    return parsed.kind && orderKinds.includes(parsed.kind) ? { kind: parsed.kind, special: !!parsed.special || undefined } : null;
-  } catch {
-    return null;
-  }
 }
 
 function areaTooltip(area: Area, units: Unit[], order: Order | undefined, controller: PlayerKey | undefined, hiddenOrder: boolean): string {

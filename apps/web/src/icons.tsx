@@ -1,5 +1,6 @@
 import type { OrderKind, UnitType } from "@tabletop/rules";
 import type { CSSProperties } from "react";
+import { loadBoardStyle } from "./boardStyle";
 import type { MapPoint } from "./visualMap";
 import { boardIconKinds, orderKinds, unitTypes, type BoardIconKind } from "./labels";
 
@@ -58,6 +59,28 @@ export const defaultBoardIconDesigns: Record<BoardIconKind, IconDesign> = {
   special: { closed: true, points: [[0, -14], [4, -4], [14, 0], [4, 4], [0, 14], [-4, 4], [-14, 0], [-4, -4]] }
 };
 
+const shape = (points: MapPoint[], closed = true): IconShape => ({ points, closed });
+const design = (...shapes: IconShape[]): IconDesign => ({ points: shapes[0].points, closed: shapes[0].closed, shapes });
+
+/** Level two is always the level one silhouette with more on top of it. */
+export const castleIconSets: Record<"castle" | "roofs", Record<"objective" | "majorObjective", IconDesign>> = {
+  castle: {
+    objective: design(shape([[-9, 11], [-9, -7], [-5, -7], [-5, -3], [-2, -3], [-2, -7], [2, -7], [2, -3], [5, -3], [5, -7], [9, -7], [9, 11]])),
+    majorObjective: design(shape([[-14, 12], [-14, -3], [-9, -3], [-9, 1], [-6, 1], [-6, -14], [-2, -14], [-2, -10], [2, -10], [2, -14], [6, -14], [6, 1], [9, 1], [9, -3], [14, -3], [14, 12]]))
+  },
+  roofs: {
+    objective: design(shape([[-8, 11], [-8, 2], [-13, 2], [0, -9], [13, 2], [8, 2], [8, 11]])),
+    majorObjective: design(shape([[-8, 12], [-8, 6], [-13, 6], [-6, 0], [-10, 0], [0, -14], [10, 0], [6, 0], [13, 6], [8, 6], [8, 12]]))
+  }
+};
+
+export const figureUnitIconDesigns: Record<UnitType, IconDesign> = {
+  infantry: design(shape([[-10, -12], [10, -12], [10, 1], [0, 13], [-10, 1]]), shape([[0, -12], [0, 13]], false)),
+  cavalry: design(shape([[-7, 13], [-6, 3], [-12, 5], [-15, 0], [-5, -9], [-4, -15], [1, -10], [8, -6], [11, 3], [9, 13]])),
+  fleet: design(shape([[-14, 4], [14, 4], [8, 12], [-8, 12]]), shape([[-1, -14], [11, 0], [-1, 0]])),
+  artillery: design(shape([[-13, 6], [13, 6]], false), shape([[-7, 6], [9, -11]], false), shape([[5, -14], [13, -13], [12, -6]], false), shape([[-10, 6], [-13, 10], [-10, 13], [-7, 10]]), shape([[10, 6], [7, 10], [10, 13], [13, 10]]))
+};
+
 export const unitIconVersionEvent = "tabletop-unit-icons-changed";
 
 export function FeatureIcon({ kind }: { kind: "majorObjective" | "objective" | "resourceSite" | "capacity" }) {
@@ -109,6 +132,7 @@ function loadBoardIconDesigns(): Record<BoardIconKind, IconDesign> {
 }
 
 function getUnitIconDesign(type: UnitType): IconDesign {
+  if (loadBoardStyle().units === "figures") return figureUnitIconDesigns[type];
   return safeParseIconDesigns(window.localStorage.getItem(unitIconStorageKey), unitTypes)[type] ?? defaultUnitIconDesigns[type];
 }
 
@@ -117,6 +141,8 @@ function getOrderIconDesign(kind: OrderKind): IconDesign {
 }
 
 export function getBoardIconDesign(kind: BoardIconKind): IconDesign {
+  const castles = loadBoardStyle().castles;
+  if (castles !== "shapes" && (kind === "objective" || kind === "majorObjective")) return castleIconSets[castles][kind];
   return safeParseIconDesigns(window.localStorage.getItem(boardIconStorageKey), boardIconKinds)[kind] ?? defaultBoardIconDesigns[kind];
 }
 

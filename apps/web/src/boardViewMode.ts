@@ -2,11 +2,10 @@ import "./board-view.css";
 
 type BoardViewMode = "explore" | "fit";
 
-const storageKey = "tabletop-board-view-mode";
+const storageKey = "tabletop-board-camera";
 const originalViewBoxes = new WeakMap<SVGSVGElement, string>();
-const installedLandscape = window.matchMedia("(display-mode: standalone) and (orientation: landscape)");
 const savedMode = window.localStorage.getItem(storageKey);
-let mode: BoardViewMode = savedMode === "fit" || (!savedMode && installedLandscape.matches) ? "fit" : "explore";
+let mode: BoardViewMode = savedMode === "explore" ? "explore" : "fit";
 let fitFrame = 0;
 
 const toggle = document.querySelector<HTMLButtonElement>("#board-view-toggle");
@@ -138,18 +137,12 @@ function resetCamera() {
 window.addEventListener("pointerdown", (event) => {
   if (mode !== "fit") return;
   const target = event.target;
-  if (target instanceof Element && target.closest(".map-svg")) event.stopPropagation();
+  // Pieces can still be picked up; only the camera drag is blocked.
+  if (target instanceof Element && target.closest(".map-svg") && !target.closest("[data-liftable]")) event.stopPropagation();
 }, true);
 
 window.addEventListener("resize", () => {
   if (mode === "fit") applyMode();
-});
-
-installedLandscape.addEventListener("change", (event) => {
-  if (!window.localStorage.getItem(storageKey) && event.matches) {
-    mode = "fit";
-    applyMode();
-  }
 });
 
 const observer = new MutationObserver(() => applyMode());

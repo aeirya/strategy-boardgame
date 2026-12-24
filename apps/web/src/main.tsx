@@ -1,11 +1,18 @@
 import { getGameMode, getGameModeEntries, getLegalGatherActions, getLegalAdvanceActions, getLegalOrderPlacements, getLegalDisruptActions, playerTheme, gameBundle, specialOrderLimit, standardGameModeId, type Command, type GameState, type PlayerKey, type Order, type Unit } from "@tabletop/rules";
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useState } from "react";
-import { canUseOrder, commitHistory, createHistory, cycleOrder, familyForShortcut, moveOrder, ordersEqual, placeOrder, redoHistory, removeOrder, undoHistory, type DraftHistory } from "./planningOrders";
+import { canUseOrder, commitHistory, createHistory, cycleOrder, familyForShortcut, flipOrder, moveOrder, ordersEqual, placeOrder, redoHistory, removeOrder, undoHistory, type DraftHistory } from "./planningOrders";
 import type { MapPoint } from "./visualMap";
 import { GameTopbar } from "./GameTopbar";
 import { Board, loadRegionNameMode, showRegionNamesStorageKey, type RegionNameMode } from "./Board";
 import { CombatOverlay } from "./CombatOverlay";
+import { BoardRail } from "./BoardRail";
+import { loadBoardStyle, saveBoardStyle, type BoardStyle } from "./boardStyle";
+import { emptyPlacement, unitPlaceKey, type Placement } from "./placement";
+import { KeyPanel } from "./KeyPanel";
+import { useCarry } from "./carry";
+import { useTokenHandling } from "./useTokenHandling";
+import "./wood.css";
 import { IconDesigner } from "./IconDesigner";
 import { MapEditor } from "./MapEditor";
 import { botId, nextBotCommand, nextPlayerCommand, suggestOrders } from "./bot";
@@ -14,7 +21,7 @@ import { fixedOrders, minPlayers, modePlayerKeys, openMode, selectedMode, select
 import { unitIconVersionEvent } from "./icons";
 import { advanceDraftsToCommand, currentAdvanceMoves, currentAdvanceSelections, firstOccupiedArea, getLegalAdvanceDestinationsForDraft, getOwnOccupiedAreas, isAdvanceInteraction, isTypingTarget, isUnitAssignedToAdvance, selectedUnitTypes, toggleSelectedUnit, type InteractionMode } from "./interaction";
 import { buildEffectiveStateWithMapDraft, loadMapEditorDraft, saveMapEditorDraft } from "./mapDraft";
-import { ActionPanel, AreaPanel, CombatCardsPanel, GameOver, InfluenceBoard, LogPanel, PlayerPanel } from "./panels";
+import { AreaPanel, CombatCardsPanel, GameOver, InfluenceBoard, LogPanel, PlayerPanel } from "./panels";
 
 const patternOpacityStorageKey = "tabletop-pattern-opacity";
 
@@ -59,6 +66,9 @@ function App() {
   const [orderCursorPreview, setOrderCursorPreview] = useState(() => window.localStorage.getItem(orderCursorPreviewStorageKey) !== "false");
   const [mapEditorDraft, setMapEditorDraft] = useState(loadMapEditorDraft);
   const [warning, setWarning] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [boardStyle, setBoardStyle] = useState(loadBoardStyle);
+  const [placement, setPlacement] = useState<Placement>(() => loadPlacement(savedSession?.gameId));
   const me = state?.players.find((player) => player.id === playerId);
   const effectiveState = useMemo(() => state ? buildEffectiveStateWithMapDraft(state, mapEditorDraft) : null, [state, mapEditorDraft]);
   const selected = selectedArea && effectiveState ? effectiveState.areas[selectedArea] : undefined;
@@ -172,7 +182,25 @@ function App() {
     reject(error instanceof Error ? error.message : "Something went wrong.");
   }
 
+  function changeBoardStyle(style: BoardStyle) {
+    saveBoardStyle(style);
+    setBoardStyle(style);
+  }
+
+  function updatePlacement(change: (current: Placement) => Placement) {
+    setPlacement((current) => {
+      const next = change(current);
+      window.sessionStorage.setItem(placementKey(gameId), JSON.stringify(next));
+      return next;
+    });
+  }
+
+  const chooseOrderTile = (areaId: string, tile?: MapPoint) => {
+    if (tile) updatePlacement((current) => ({ ...current, orders: { ...current.orders, [areaId]: tile } }));
+  };
+
   function leaveGame() {
+    setPlacement(emptyPlacement);
     saveSession(null);
     setGameId("");
     setState(null);
@@ -285,10 +313,16 @@ function App() {
       reject("That order token is not available.");
       return;
     }
+    chooseOrderTile(areaId, position);
     setDraftHistory((history) => commitHistory(history, placeOrder(history.present, areaId, order, position)));
     setSelectedOrder(null);
     setSelectedArea(areaId);
     setInteraction({ type: "placingOrder" });
+  }
+
+  function flipLocalOrder(areaId: string) {
+    const current = localOrders[areaId];
+    if (current) placeLocalOrder(areaId, flipOrder(current));
   }
 
   function removeLocalOrder(areaId: string) {
@@ -309,6 +343,25 @@ function App() {
     }
     void submit({ type: "placeOrders", playerId, orders: Object.fromEntries(required.map((area) => [area, localOrders[area]])) });
   }
+
+  const carry = useCarry();
+  const { liftTrayOrder, liftBoardOrder, liftUnit } = useTokenHandling({
+    lift: carry.lift,
+    state: effectiveState,
+    playerId,
+    interaction,
+    localOrders,
+    setInteraction,
+    placeOrder: placeLocalOrder,
+    moveOrder: moveLocalOrder,
+    removeOrder: removeLocalOrder,
+    arrangeUnits: (areaId, unit, tiles) => updatePlacement((current) => {
+      const key = unitPlaceKey(areaId, unit);
+      return { ...current, units: { ...current.units, [key]: tiles(current.units[key] ?? []).slice(0, 8) } };
+    }),
+    submit: (command) => void submit(command),
+    reject
+  });
 
   function handleAreaClick(areaId: string) {
     const viewState = effectiveState ?? state;
@@ -394,6 +447,7 @@ function App() {
 
   function moveLocalOrder(from: string, to: string, position?: MapPoint) {
     if (from === to) return;
+    chooseOrderTile(to, position);
     setDraftHistory((history) => commitHistory(history, moveOrder(history.present, from, to, position)));
     setSelectedArea(to);
   }
@@ -434,7 +488,7 @@ function App() {
     if (!effectiveState || !me) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       // Space and Enter keep their normal meaning on focused buttons.
-      if (event.target instanceof HTMLButtonElement || (event.target instanceof HTMLElement && event.target.tagName === "SUMMARY")) return;
+      if (isFocusedControl(event.target)) return;
       if (event.repeat || isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === " " && !effectiveState.combat && (myTurn || effectiveState.phase === "reveal")) {
         event.preventDefault();
@@ -458,7 +512,7 @@ function App() {
     const relevant = getLegalOrderPlacements(effectiveState, playerId).map((placement) => placement.area);
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
-      if (event.key === "Enter" && event.target instanceof HTMLButtonElement) return;
+      if (event.key === "Enter" && isFocusedControl(event.target)) return;
       const family = familyForShortcut(event.key);
       if (family) {
         event.preventDefault();
@@ -518,7 +572,7 @@ function App() {
   }, [effectiveState, interaction.type, localOrders, me, myTurn, playerId, selectedArea, selectedOrder]);
 
   return (
-    <main className={gameStarted ? "game-started" : undefined}>
+    <main className={gameStarted ? `game-started ${drawerOpen ? "drawer-open" : ""}` : undefined}>
       {!gameStarted && (
         <>
           <section className="hero">
@@ -601,6 +655,8 @@ function App() {
       {gameStarted && effectiveState && (
         <GameTopbar
           botEnabled={botEnabled}
+          drawerOpen={drawerOpen}
+          onToggleDrawer={() => setDrawerOpen((open) => !open)}
           gameId={gameId}
           hash={hash}
           me={me}
@@ -646,8 +702,15 @@ function App() {
                 onRegionBorderWidthChange={setRegionBorderWidth}
                 onRegionNoiseChange={setRegionNoise}
                 onRegionNameModeChange={setRegionNameMode}
-                onRemoveLocalOrder={removeLocalOrder}
-                onMoveLocalOrder={moveLocalOrder}
+                onFlipLocalOrder={flipLocalOrder}
+                carryLegal={carry.legal}
+                carryTile={carry.overTile}
+                boardStyle={boardStyle}
+                onBoardStyleChange={changeBoardStyle}
+                placement={placement}
+                carryOver={carry.overArea}
+                onLiftOrder={liftBoardOrder}
+                onLiftUnit={liftUnit}
                 onPlaceOrder={placeLocalOrder}
                 onStrongRegionBordersChange={setStrongRegionBorders}
                 onOrderCursorPreviewChange={setOrderCursorPreview}
@@ -669,16 +732,16 @@ function App() {
                 />
               )}
               {!effectiveState.combat && <GameOver state={effectiveState} me={me} onNewGame={leaveGame} />}
-            </section>
-
-            <aside className="side-panel">
-              {gameStarted && <ActionPanel
+              {gameStarted && <BoardRail
                 interaction={interaction}
                 localOrders={localOrders}
                 state={effectiveState}
                 playerId={playerId}
+                selectedOrder={selectedOrder}
                 warning={warning}
                 onInteraction={setInteraction}
+                onSelectOrder={setSelectedOrder}
+                onLiftOrder={liftTrayOrder}
                 onSubmit={submit}
                 onSubmitLocalOrders={submitLocalOrders}
                 onClearLocalOrders={clearLocalOrders}
@@ -689,7 +752,12 @@ function App() {
                 onSuggestOrders={suggestLocalOrders}
                 onAutoplay={autoplayMyStep}
               />}
+              {carry.ghost}
+            </section>
+
+            <aside className="side-panel">
               <AreaPanel area={selected} state={effectiveState} />
+              <KeyPanel />
               <PlayerPanel state={effectiveState} me={me} compact={gameStarted} />
               <InfluenceBoard state={effectiveState} compact={gameStarted} />
               <CombatCardsPanel me={me} />
@@ -700,6 +768,21 @@ function App() {
       ) : null}
     </main>
   );
+}
+
+function isFocusedControl(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest("button, summary, [role=button], [role=menuitem]");
+}
+
+const placementKey = (gameId: string) => `tabletop-placement-${gameId}`;
+
+function loadPlacement(gameId?: string): Placement {
+  try {
+    const saved = gameId ? window.sessionStorage.getItem(placementKey(gameId)) : null;
+    return saved ? { ...emptyPlacement, ...JSON.parse(saved) as Placement } : emptyPlacement;
+  } catch {
+    return emptyPlacement;
+  }
 }
 
 /** crypto.randomUUID is unavailable when the page is opened over plain HTTP from another device. */

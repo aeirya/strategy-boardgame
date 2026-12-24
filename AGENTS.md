@@ -211,6 +211,14 @@ When reporting work:
 
 If everything is green, say so plainly.
 
+## Guarding against regressions
+
+- A rule change updates `docs/rules.md` and has a test in `packages/rules`.
+- A fixed bug gets a test that fails without the fix, where the logic can be tested without a browser.
+- Interaction logic that can be pure (drafting orders, laying out pieces, matching moves) lives in its own function with a test.
+- Information removed from the screen must still be reachable: an icon with a label and tooltip, and an entry in the in-game key.
+- After an interface change, play through plan, march, recruit and one battle in a wide and a narrow window.
+
 ## Change decision heuristic
 
 When unsure whether to add abstraction, use this order:
@@ -253,6 +261,7 @@ A good change usually has these properties:
 ## Useful documents
 
 - `docs/project-direction.md` — trajectory, philosophy, and intended evolution
+- `docs/rules.md` — the game rules the engine implements
 - `docs/architecture.md` — package and engine/content boundaries
 - `docs/bundles.md` — current bundle protocol
 - `docs/development.md` — local workflow
