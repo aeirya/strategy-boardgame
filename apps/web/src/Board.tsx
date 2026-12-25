@@ -1,11 +1,14 @@
 import { specialOrderLimit, getLegalOrderPlacements, playerTheme, gameBundle, type Area, type GameState, type PlayerKey, type Order, type Unit } from "@tabletop/rules";
 import { useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { boardStyleOptions, type BoardStyle } from "./boardStyle";
-import { layoutUnits, tileCenter, type Placement } from "./placement";
+import type { CarryHint } from "./carry";
+import { clearOfIcons, layoutUnits, tileCenter, type Placement } from "./placement";
 import type { UnitSpot } from "./useTokenHandling";
 import { usePieceMotion } from "./pieceMotion";
 import { canUseOrder, orderFamilies } from "./planningOrders";
-import { terrainTheme, visualMap, type MapPoint, type VisualMapArea, visualHexGrid } from "./visualMap";
+import { terrainName, terrainTheme, visualMap, type MapPoint, type VisualMapArea, visualHexGrid } from "./visualMap";
+import { groundHeight, Landmark } from "./Landmark";
+import { TerrainPatterns } from "./TerrainPatterns";
 import { FaceDownIcon, FeatureIcon, OrderIcon, UnitIcon } from "./icons";
 import { getAreaHighlight, isActionSpotlightActive, isAdvanceInteraction, isUnitAssignedToAdvance, isUnitSelected, projectedAdvanceUnits, type InteractionMode } from "./interaction";
 import { orderLabel, orderModifierLabel, unitLabel } from "./labels";
@@ -32,6 +35,8 @@ type BoardProps = {
   boardStyle: BoardStyle;
   placement: Placement;
   carryTile: string;
+  /** The player whose holdings are being looked at. */
+  focusPlayer: PlayerKey | null;
   onBoardStyleChange: (style: BoardStyle) => void;
   currentPlayerKey?: PlayerKey;
   interaction: InteractionMode;
@@ -54,6 +59,9 @@ type BoardProps = {
   /** Territories the carried token may land on, while one is carried. */
   carryLegal?: string[];
   carryOver: string;
+  /** What the carried piece would do there. */
+  carryNote?: CarryHint;
+  onDigIn: (areaId: string) => void;
   onLiftOrder: (event: ReactPointerEvent, areaId: string) => void;
   onLiftUnit: (event: ReactPointerEvent, from: string, unit: Unit, index: number, spot: UnitSpot) => void;
   onPlaceOrder: (areaId: string, order: Order, position?: MapPoint) => void;
@@ -105,13 +113,15 @@ type MapPiecesLayerProps = {
   onFlipLocalOrder: (areaId: string) => void;
   onUnitSelect: (areaId: string, unit: Unit, index: number) => void;
   selectedOrder: Order | null;
+  focusPlayer: PlayerKey | null;
+  onDigIn: (areaId: string) => void;
 };
 
 type MapRegionPiecesProps = Omit<MapPiecesLayerProps, "visualAreas"> & {
   region: VisualMapArea;
 };
 
-export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, currentPlayerKey, interaction, localOrders, localOrderPositions, mapDraft, orderCursorPreview, patternOpacity, playerId, regionBorderWidth, regionNoise, regionNameMode, selectedOrder, strongRegionBorders, state, selectedArea, carryLegal, carryOver, onDismissOrderPicker, onLiftOrder, onLiftUnit, onOrderCursorPreviewChange, onPatternOpacityChange, onPlaceOrder, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onFlipLocalOrder, onSelect, onSelectOrder, onStrongRegionBordersChange, onUnitSelect }: BoardProps) {
+export function Board({ onDigIn, boardStyle, placement, carryTile, focusPlayer, onBoardStyleChange, currentPlayerKey, interaction, localOrders, localOrderPositions, mapDraft, orderCursorPreview, patternOpacity, playerId, regionBorderWidth, regionNoise, regionNameMode, selectedOrder, strongRegionBorders, state, selectedArea, carryLegal, carryOver, carryNote, onDismissOrderPicker, onLiftOrder, onLiftUnit, onOrderCursorPreviewChange, onPatternOpacityChange, onPlaceOrder, onRegionBorderWidthChange, onRegionNameModeChange, onRegionNoiseChange, onFlipLocalOrder, onSelect, onSelectOrder, onStrongRegionBordersChange, onUnitSelect }: BoardProps) {
   const [zoom, setZoom] = useState(defaultCamera.zoom);
   const [pan, setPan] = useState(defaultCamera.pan);
   const [dragStart, setDragStart] = useState<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -122,6 +132,8 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
   const boardVisualAreasById = useMemo(() => Object.fromEntries(visualAreas.map((area) => [area.id, area])) as Record<string, VisualMapArea>, [visualAreas]);
   const selectedRegion = selectedArea ? boardVisualAreasById[selectedArea] : undefined;
   const hoveredRegion = hoveredArea ? boardVisualAreasById[hoveredArea] : undefined;
+  // While a piece is carried, the name follows it rather than the pointer, which a finger can offset.
+  const namedRegion = boardVisualAreasById[carryOver] ?? hoveredRegion;
   const planningTargets = getLegalOrderPlacements(state, playerId).map((placement) => placement.area);
   const noiseScale = regionNoise / 100;
   const spotlightActive = isActionSpotlightActive(state, interaction);
@@ -159,7 +171,7 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
   return (
     <div
       ref={boardRef}
-      className={`board-engine lines-${boardStyle.tileLines} highlight-${boardStyle.highlight}`}
+      className={`board-engine ground-${boardStyle.ground} lines-${boardStyle.tileLines} highlight-${boardStyle.highlight} owners-${boardStyle.owners} ${focusPlayer ? "focusing" : ""}`}
       style={{
         "--terrain-opacity": patternOpacity / 100,
         "--region-outline-width": regionBorderWidth
@@ -167,7 +179,12 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
     >
       <div className="board-topbar">
         <div>
-          {hoveredRegion && <strong>{regionDisplayName(hoveredRegion, state)}</strong>}
+          {namedRegion && (
+            <strong className="area-name">
+              {carryNote && boardVisualAreasById[carryOver] && <DropHint hint={carryNote} />}
+              {regionDisplayName(namedRegion, state)}
+            </strong>
+          )}
         </div>
         <MapControls
           boardStyle={boardStyle}
@@ -246,24 +263,7 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
           <pattern id="terrainLines" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
             <path d="M 0 0 L 0 24" stroke="rgba(255,255,255,.11)" strokeWidth="2" />
           </pattern>
-          <pattern id="snowTexture" width="38" height="38" patternUnits="userSpaceOnUse">
-            <path d="M8,10 L14,10 M11,7 L11,13 M28,26 L33,30" stroke="rgba(238,248,255,.2)" strokeWidth="2" strokeLinecap="round" />
-          </pattern>
-          <pattern id="grassTexture" width="34" height="34" patternUnits="userSpaceOnUse">
-            <path d="M6,24 C10,17 14,17 18,24 M22,12 C24,8 28,8 30,12" stroke="rgba(239,219,157,.13)" strokeWidth="2" fill="none" strokeLinecap="round" />
-          </pattern>
-          <pattern id="rockTexture" width="36" height="36" patternUnits="userSpaceOnUse">
-            <path d="M7,24 L15,13 L23,24 Z M24,14 L29,7 L34,14" stroke="rgba(255,222,155,.14)" strokeWidth="2" fill="none" />
-          </pattern>
-          <pattern id="fieldTexture" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
-            <path d="M0,10 L40,10 M0,24 L40,24" stroke="rgba(255,232,166,.13)" strokeWidth="2" />
-          </pattern>
-          <pattern id="sandTexture" width="42" height="42" patternUnits="userSpaceOnUse">
-            <path d="M4,28 C12,22 19,34 28,26 C32,22 36,22 40,24" stroke="rgba(255,224,168,.16)" strokeWidth="2" fill="none" strokeLinecap="round" />
-          </pattern>
-          <pattern id="waveTexture" width="46" height="32" patternUnits="userSpaceOnUse">
-            <path d="M2,11 C8,5 14,17 20,11 S32,17 38,11 M10,25 C16,19 22,31 28,25 S40,31 46,25" stroke="rgba(177,232,248,.18)" strokeWidth="2" fill="none" strokeLinecap="round" />
-          </pattern>
+          <TerrainPatterns />
         </defs>
 
         <rect className="map-ocean" {...seaBounds} />
@@ -277,8 +277,11 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
               }))}
           </g>
           <g className={`regions ${strongRegionBorders ? "strong-borders" : ""}`} filter="url(#regionShadow)">
-            {visualAreas.map((region) => {
+            {[...visualAreas].sort((a, b) => elevation(a) - elevation(b)).map((region) => {
               const area = state.areas[region.id];
+              const texture = terrainTheme[region.terrain]?.texture ?? "none";
+              const height = boardStyle.height === "on" ? elevation(region) : 0;
+              const painted = boardStyle.ground === "painted" && region.type !== "sea";
               const isCustomRegion = !area;
               const units = area ? projectedAdvanceUnits(state, interaction, region.id) : [];
               const owner = state.control[region.id] ?? units[0]?.playerKey;
@@ -287,23 +290,25 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
               const isHovered = hoveredRegion?.id === region.id;
               const isAdvanceOrigin = isAdvanceInteraction(interaction) && interaction.selectedUnits.length > 0 && interaction.from === region.id;
               const highlight = area ? (state.combat?.area === region.id ? "combat-target" : getAreaHighlight(state, playerId, interaction, region.id)) : "";
-              const isDimmed = spotlightActive && area && !highlight && !isSelected && !isHovered;
               const isDragLegal = !!carryLegal?.includes(region.id);
+              const isDimmed = spotlightActive && area && !highlight && !isSelected && !isHovered && !isDragLegal;
               const isDropTarget = carryOver === region.id;
               const isLocalOrder = !!localOrders[region.id] && state.phase === "planning";
               const isHiddenOrder = !!order && state.phase === "planning" && !isLocalOrder && !units.some((unit) => unit.playerKey === currentPlayerKey);
-              const tooltip = area ? areaTooltip(area, units, order, owner, isHiddenOrder) : regionDisplayName(region, state);
+              const tooltip = area ? `${areaTooltip(area, units, order, owner, isHiddenOrder)}\nTerrain: ${terrainName(region.terrain)}` : regionDisplayName(region, state);
+              const ownership = !area || !owner ? "" : owner === focusPlayer ? "owned focus-owned" : "owned";
               return (
                 <g
                   key={region.id}
                   aria-label={tooltip}
-                  className={`territory ${region.type} texture-${terrainTheme[region.terrain]?.texture ?? "none"} ${isCustomRegion ? "custom" : ""} ${isSelected ? "selected" : ""} ${isHovered ? "hovered" : ""} ${isAdvanceOrigin ? "advance-origin" : ""} ${isDimmed ? "dimmed" : ""} ${highlight} ${isDragLegal ? "drag-legal" : ""} ${isDropTarget ? "drop-target" : ""}`}
+                  className={`territory ${region.type} texture-${texture} ${height > 0 ? "raised" : height < 0 ? "sunk" : ""} ${isCustomRegion ? "custom" : ""} ${isSelected ? "selected" : ""} ${isHovered ? "hovered" : ""} ${isAdvanceOrigin ? "advance-origin" : ""} ${isDimmed ? "dimmed" : ""} ${highlight} ${isDragLegal ? "drag-legal" : ""} ${isDropTarget ? "drop-target" : ""} ${ownership}`}
                   data-area={region.id}
                   style={{
                     "--region-base": climateRegionColor(region),
+                    ...(owner && { "--owner": playerTheme[owner].color }),
                     "--region-color-filter": `hue-rotate(${Math.round(region.colorNoise.hue * noiseScale * 0.45)}deg) saturate(${Math.max(65, Math.round(100 + region.colorNoise.saturation * noiseScale * 0.55))}%) brightness(${Math.max(74, Math.round(100 + region.colorNoise.lightness * noiseScale * 0.65))}%)`,
                     "--region-texture-opacity": climateTextureOpacity(region, patternOpacity),
-                    "--terrain-fill": terrainTextureFill(region)
+                    "--terrain-fill": painted && texture !== "none" ? `url(#${texture}Paint)` : terrainTextureFill(region)
                   } as CSSProperties}
                   role={area ? "button" : "img"}
                   tabIndex={area ? 0 : undefined}
@@ -325,6 +330,10 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
                   onPointerLeave={() => setHoveredArea((current) => current === region.id ? "" : current)}
                 >
                   <title>{tooltip}</title>
+                  {/* The side of the slab, seen below the edges of raised ground. */}
+                  {height > 0 && region.tiles.map((points, index) => (
+                    <polygon key={`${region.id}-side-${index}`} className="territory-side" points={points} />
+                  ))}
                   {region.tiles.map((points, index) => (
                     <polygon key={`${region.id}-border-${index}`} className="territory-border" points={points} />
                   ))}
@@ -332,7 +341,22 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
                     <polygon key={`${region.id}-tile-${index}`} className="territory-tile" points={points} />
                   ))}
                   {region.tiles.map((points, index) => (
-                    <polygon key={`${region.id}-texture-${index}`} className="terrain-texture" points={points} />
+                    // Paint and waves cover every tile; grain sits in a patch here and there.
+                    painted || region.type === "sea" || index % 3 !== 0
+                      ? <polygon key={`${region.id}-texture-${index}`} className="terrain-texture" points={points} mask={painted || region.type === "sea" ? undefined : "url(#softPatch)"} />
+                      : null
+                  ))}
+                  {height < 0 && regionBoundaryLines(region).map((line, index) => {
+                    const inner = insetLine(line, region.tiles);
+                    // Only the upper banks cast a shadow onto sunken ground.
+                    return inner.y1 + inner.y2 > line[0][1] + line[1][1] + 1 ? <line key={`${region.id}-bank-${index}`} className="bank-shadow" {...inner} /> : null;
+                  })}
+                  {boardStyle.landmarks === "on" && region.type === "land" && <Landmark texture={texture} {...landmarkSpot(region)} />}
+                  {ownership && region.tiles.map((points, index) => (
+                    <polygon key={`${region.id}-owner-${index}`} className="owner-tint" points={points} />
+                  ))}
+                  {ownership && regionBoundaryLines(region).map((line, index) => (
+                    <line key={`${region.id}-owner-edge-${index}`} className="owner-edge" {...insetLine(line, region.tiles)} />
                   ))}
                   {(strongRegionBorders || boardStyle.tileLines !== "full") && regionBoundaryLines(region).map((line, index) => (
                     <line
@@ -350,6 +374,8 @@ export function Board({ boardStyle, placement, carryTile, onBoardStyleChange, cu
           </g>
           {carryTile && <polygon className="drop-tile" points={carryTile} />}
           <MapPiecesLayer
+            onDigIn={onDigIn}
+            focusPlayer={focusPlayer}
             boardStyle={boardStyle}
             placement={placement}
             currentPlayerKey={currentPlayerKey}
@@ -494,11 +520,13 @@ function MapControls({ boardStyle, onBoardStyleChange, canFocus, orderCursorPrev
   );
 }
 
-function MapPiecesLayer({ boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, regionNameMode, state, visualAreas, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapPiecesLayerProps) {
+function MapPiecesLayer({ onDigIn, focusPlayer, boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, regionNameMode, state, visualAreas, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapPiecesLayerProps) {
   return (
     <g className="map-pieces">
       {visualAreas.map((region) => (
         <MapRegionPieces
+          onDigIn={onDigIn}
+          focusPlayer={focusPlayer}
           boardStyle={boardStyle}
           placement={placement}
           key={`${region.id}-pieces`}
@@ -521,7 +549,7 @@ function MapPiecesLayer({ boardStyle, placement, currentPlayerKey, interaction, 
   );
 }
 
-function MapRegionPieces({ boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, region, regionNameMode, state, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapRegionPiecesProps) {
+function MapRegionPieces({ onDigIn, focusPlayer, boardStyle, placement, currentPlayerKey, interaction, localOrders, localOrderPositions, region, regionNameMode, state, onOpenOrderMenu, onLiftOrder, onLiftUnit, onFlipLocalOrder, onUnitSelect, selectedOrder }: MapRegionPiecesProps) {
   const area = state.areas[region.id];
   const units = area ? projectedAdvanceUnits(state, interaction, region.id) : [];
   const owner = area ? state.control[region.id] ?? units[0]?.playerKey : undefined;
@@ -530,10 +558,14 @@ function MapRegionPieces({ boardStyle, placement, currentPlayerKey, interaction,
   const isHiddenOrder = !!order && state.phase === "planning" && !isLocalOrder && !units.some((unit) => unit.playerKey === currentPlayerKey);
   const label = regionLabel(region, area, units, order, regionNameMode);
   const canPlanHere = state.phase === "planning" && !!currentPlayerKey && units.some((unit) => unit.playerKey === currentPlayerKey);
-  const orderPosition = localOrderPositions[region.id] ?? placement.orders[region.id] ?? region.orderSlot;
+  const hasIcons = !!area && (area.objective > 0 || area.resourceSites > 0 || area.capacity > 0);
+  const restingSpot = hasIcons ? clearOfIcons(region.orderSlot, region.label, region.tiles.map(tileCenter)) : region.orderSlot;
+  const orderPosition = placement.orders[region.id] ?? localOrderPositions[region.id] ?? restingSpot;
   // Preferred unit slots first, then every other tile of the territory except the one under its name.
   const spare = region.tiles.map(tileCenter).filter((tile) => Math.hypot(tile[0] - region.label[0], tile[1] - region.label[1]) > 1);
   const unitTiles = area ? layoutUnits(region.id, units, placement.units, [...region.unitSlots, ...spare], order || canPlanHere ? [orderPosition] : []) : [];
+  // Any of your own tokens can be slid to another tile of its territory.
+  const isMyOrder = !!order && !isHiddenOrder && !state.combat && units.some((unit) => unit.playerKey === currentPlayerKey);
   const isReadyDisrupt = state.phase === "disrupt" && order?.kind === "disrupt" && !!currentPlayerKey && state.pending?.playerKey === currentPlayerKey && units.some((unit) => unit.playerKey === currentPlayerKey);
 
   return (
@@ -548,6 +580,8 @@ function MapRegionPieces({ boardStyle, placement, currentPlayerKey, interaction,
           units={units}
           slots={unitTiles}
           shape={boardStyle.pieces}
+          onDigIn={onDigIn}
+          focusPlayer={focusPlayer}
           state={state}
           currentPlayerKey={currentPlayerKey}
           onLiftUnit={onLiftUnit}
@@ -556,8 +590,18 @@ function MapRegionPieces({ boardStyle, placement, currentPlayerKey, interaction,
         />
       )}
       {canPlanHere && !order && <OrderAnchorMarker playerKey={currentPlayerKey} position={orderPosition} onOpen={() => onOpenOrderMenu(region.id)} />}
-      {order && <SvgOrder hidden={isHiddenOrder} local={isLocalOrder} order={order} x={orderPosition[0]} y={orderPosition[1]} onOpen={isLocalOrder && selectedOrder ? () => onOpenOrderMenu(region.id) : undefined} onFlip={isLocalOrder ? () => onFlipLocalOrder(region.id) : undefined} onLift={isLocalOrder || isReadyDisrupt ? (event) => onLiftOrder(event, region.id) : undefined} />}
+      {order && <SvgOrder hidden={isHiddenOrder} local={isLocalOrder} order={order} x={orderPosition[0]} y={orderPosition[1]} onOpen={isLocalOrder && selectedOrder ? () => onOpenOrderMenu(region.id) : undefined} onFlip={isLocalOrder ? () => onFlipLocalOrder(region.id) : undefined} onLift={isLocalOrder || isReadyDisrupt || isMyOrder ? (event) => onLiftOrder(event, region.id) : undefined} />}
     </g>
+  );
+}
+
+function DropHint({ hint }: { hint: CarryHint }) {
+  const label = `${hint.missing ? "No token left: " : ""}${hint.special ? "special " : ""}${orderLabel(hint.kind)}${hint.detail ? `, strength ${hint.detail}` : ""}`;
+  return (
+    <i className={`drop-hint ${hint.missing ? "missing" : ""}`} role="img" aria-label={label} title={label}>
+      <svg className="order-icon" viewBox="-18 -18 36 36" aria-hidden="true"><OrderIcon kind={hint.kind} special={hint.special} /></svg>
+      {hint.detail && <small>{hint.detail}</small>}
+    </i>
   );
 }
 
@@ -644,6 +688,18 @@ function climateRegionColor(region: VisualMapArea) {
   return rgbCss(adjustRgb(base, local.value, local.saturation));
 }
 
+function elevation(region: VisualMapArea) {
+  return groundHeight(terrainTheme[region.terrain]?.texture ?? "none");
+}
+
+/** The tile farthest from where the pieces, order token and map icons start out. */
+function landmarkSpot(region: VisualMapArea) {
+  const taken: MapPoint[] = [[region.label[0] - 34, region.label[1] + 24], [region.label[0], region.label[1] + 24], [region.label[0] + 34, region.label[1] + 24], region.orderSlot, ...region.unitSlots.slice(0, 2)];
+  const clearance = ([x, y]: MapPoint) => Math.min(...taken.map(([tx, ty]) => Math.hypot(x - tx, y - ty)));
+  const [x, y] = region.tiles.map(tileCenter).reduce((best, spot) => clearance(spot) > clearance(best) ? spot : best);
+  return { x, y };
+}
+
 function climateTextureOpacity(region: VisualMapArea, patternOpacity: number) {
   const base = patternOpacity / 100;
   if (region.type === "sea") return Math.min(0.42, base * 0.55 + 0.1);
@@ -701,6 +757,16 @@ function regionBoundaryLines(region: VisualMapArea): Array<[MapPoint, MapPoint]>
   return [...edges.entries()].flatMap(([key, edge]) => counts.get(key) === 1 ? [edge] : []);
 }
 
+/** Pulls a border edge a little into its own territory, so two neighbours' colours sit side by side. */
+function insetLine([start, end]: [MapPoint, MapPoint], tiles: string[], depth = 5) {
+  const middle: MapPoint = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
+  const centers = tiles.map(tileCenter);
+  const home = centers.reduce((best, center) => Math.hypot(center[0] - middle[0], center[1] - middle[1]) < Math.hypot(best[0] - middle[0], best[1] - middle[1]) ? center : best);
+  const length = Math.hypot(home[0] - middle[0], home[1] - middle[1]) || 1;
+  const [dx, dy] = [(home[0] - middle[0]) / length * depth, (home[1] - middle[1]) / length * depth];
+  return { x1: start[0] + dx, y1: start[1] + dy, x2: end[0] + dx, y2: end[1] + dy };
+}
+
 function isSeaSeaBoundary(region: VisualMapArea, line: [MapPoint, MapPoint], regions: VisualMapArea[]) {
   if (region.terrain !== "sea") return false;
   const key = edgeKey(line[0], line[1]);
@@ -754,13 +820,15 @@ function FeatureIcons({ area, icons, fallback }: { area: Area; icons?: { objecti
   );
 }
 
-function SvgUnits({ shape, areaId, currentPlayerKey, interaction, state, units, slots, onLiftUnit, onOpen, onUnitSelect }: {
+function SvgUnits({ onDigIn, focusPlayer, shape, areaId, currentPlayerKey, interaction, state, units, slots, onLiftUnit, onOpen, onUnitSelect }: {
   areaId: string;
   currentPlayerKey?: PlayerKey;
   interaction: InteractionMode;
   state: GameState;
   units: Unit[];
   slots: MapPoint[];
+  focusPlayer: PlayerKey | null;
+  onDigIn: (areaId: string) => void;
   shape: BoardStyle["pieces"];
   onLiftUnit: (event: ReactPointerEvent, from: string, unit: Unit, index: number, spot: UnitSpot) => void;
   onOpen: () => void;
@@ -768,7 +836,7 @@ function SvgUnits({ shape, areaId, currentPlayerKey, interaction, state, units, 
 }) {
   const isAdvanceSource = (interaction.type === "selectingUnits" || interaction.type === "selectingAdvanceDestination") && interaction.from === areaId;
   const selectedUnits = isAdvanceSource ? interaction.selectedUnits : [];
-  const radius = visualHexGrid.hexRadius * (shape === "hex" ? 0.88 : 0.8);
+  const radius = visualHexGrid.hexRadius * { inset: 0.68, fill: 0.88, disc: 0.66 }[shape];
   // Units drafted to march here are shown after the ones already present; remember where each came from.
   const resident = state.units[areaId]?.length ?? 0;
   const arrivals = isAdvanceInteraction(interaction) && interaction.from !== areaId
@@ -787,7 +855,7 @@ function SvgUnits({ shape, areaId, currentPlayerKey, interaction, state, units, 
         return (
           <g
             key={`${unit.playerKey}-${unit.type}-${index}`}
-            className={`unit-token ${isAdvanceSource && !assigned ? "selectable" : ""} ${liftable ? "liftable" : ""} ${selected ? "selected" : ""} ${assigned ? "assigned" : ""} ${index >= resident ? "arriving" : ""}`}
+            className={`unit-token ${unit.playerKey === focusPlayer ? "focus-owned" : ""} ${isAdvanceSource && !assigned ? "selectable" : ""} ${liftable ? "liftable" : ""} ${selected ? "selected" : ""} ${assigned ? "assigned" : ""} ${index >= resident ? "arriving" : ""}`}
             data-liftable={liftable || undefined}
             data-piece={`${unit.playerKey}:${unit.type}`}
             data-x={x}
@@ -797,6 +865,12 @@ function SvgUnits({ shape, areaId, currentPlayerKey, interaction, state, units, 
               if (isAdvanceSource) {
                 if (!assigned) onUnitSelect(areaId, unit, index);
               } else onOpen();
+            }}
+            onContextMenu={(event) => {
+              if (state.phase !== "planning" || unit.playerKey !== currentPlayerKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onDigIn(areaId);
             }}
             onPointerDown={(event) => {
               if (liftable) onLiftUnit(event, home.from, unit, home.index, { areaId, at: slots[index], peers });
@@ -821,7 +895,7 @@ function PieceBody({ shape, x, y, radius }: { shape: BoardStyle["pieces"]; x: nu
   const layers = [["token-shadow", 7], ["token-edge", 5], ["token-top", 0]] as const;
   return (
     <>
-      {layers.map(([className, drop]) => shape === "hex"
+      {layers.map(([className, drop]) => shape !== "disc"
         ? <polygon key={className} className={className} points={hexPoints(x, y + drop, radius)} />
         : <circle key={className} className={className} cx={x} cy={y + drop} r={radius} />)}
     </>

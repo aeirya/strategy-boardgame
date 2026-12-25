@@ -207,18 +207,15 @@ export function decide(state: GameState, command: Command): Event[] {
         const targetUnits = state.units[enemyMove.to] ?? [];
         const defender = targetUnits.find((unit) => unit.playerKey !== player.playerKey)?.playerKey;
         if (!defender) throw new Error("Enemy area has no defender.");
-        const attackerStrength = strength(state, enemyMove.units, order, enemyMove.to, "attacker")
-          + automaticSupportStrength(state, enemyMove.to, player.playerKey, "attacker");
-        const defenderStrength = strength(state, targetUnits.filter((unit) => unit.playerKey === defender), state.orders[enemyMove.to], enemyMove.to, "defender")
-          + automaticSupportStrength(state, enemyMove.to, defender, "defender");
+        const sides = battleStrengths(state, enemyMove.units, order, enemyMove.to, player.playerKey, defender);
         events.push({
           type: "combatStarted",
           combat: {
             area: enemyMove.to,
             attacker: player.playerKey,
             defender,
-            attackerBaseStrength: attackerStrength,
-            defenderBaseStrength: defenderStrength,
+            attackerBaseStrength: sides.attacker,
+            defenderBaseStrength: sides.defender,
             chosenCards: {},
             committedPlayerKeys: [],
             status: "choosing"
@@ -510,6 +507,26 @@ export function specialOrderLimit(state: GameState, playerKey: PlayerKey): numbe
   const index = state.tracks.specialOrderOrder.indexOf(playerKey);
   if (index < 0) return 0;
   return index <= 1 ? 3 : index <= 3 ? 2 : 1;
+}
+
+/** Both sides of a battle before any combat card is played. */
+function battleStrengths(state: GameState, moving: Unit[], order: Order | undefined, to: string, attacker: PlayerKey, defender: PlayerKey) {
+  // Only a defend order helps the side standing its ground; its other orders are still waiting their turn.
+  const targetOrder = state.orders[to];
+  const defence = targetOrder?.kind === "defend" ? targetOrder : undefined;
+  return {
+    attacker: strength(state, moving, order, to, "attacker") + automaticSupportStrength(state, to, attacker, "attacker"),
+    defender: strength(state, (state.units[to] ?? []).filter((unit) => unit.playerKey === defender), defence, to, "defender")
+      + automaticSupportStrength(state, to, defender, "defender")
+  };
+}
+
+/** What a march would meet, or null when nobody else holds the destination. Combat cards are not included. */
+export function previewBattle(state: GameState, from: string, to: string, units: UnitType[]): { attacker: number; defender: number } | null {
+  const attacker = state.units[from]?.[0]?.playerKey;
+  const defender = state.units[to]?.find((unit) => unit.playerKey !== attacker)?.playerKey;
+  if (!attacker || !defender) return null;
+  return battleStrengths(state, units.map((type) => ({ playerKey: attacker, type })), state.orders[from], to, attacker, defender);
 }
 
 function strength(state: GameState, units: Unit[], order: Order | undefined, area: string, role: "attacker" | "defender"): number {

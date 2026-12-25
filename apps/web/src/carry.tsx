@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import type { OrderKind } from "@tabletop/rules";
 import { tileCenter } from "./placement";
 import { playSound } from "./sound";
 import type { MapPoint } from "./visualMap";
+
+/** The order a drop would amount to, drawn as a small icon; `detail` is for battle strengths. */
+export type CarryHint = { kind: OrderKind; special?: boolean; detail?: string; missing?: boolean };
 
 export type Carry = {
   face: ReactNode;
@@ -9,13 +13,15 @@ export type Carry = {
   /** Territories this token may be set down on. */
   legal: string[];
   onLift?: () => void;
+  /** What setting it down on this territory would do, shown beside its name. */
+  note?: (areaId: string) => CarryHint | undefined;
   /** areaId is set for a legal territory; otherwise the token went back to the tray or off the board. */
   onDrop: (areaId: string, where: "area" | "tray" | "off", tile?: MapPoint) => void;
 };
 
 export type Lift = (event: ReactPointerEvent, carry: Carry) => void;
 
-type Held = { face: ReactNode; color?: string; legal: string[]; overArea: string; overTile: string };
+type Held = { face: ReactNode; color?: string; legal: string[]; overArea: string; overTile: string; note?: CarryHint };
 
 const liftDistance = 6;
 // Small screens make territories tiny, so a near miss still lands.
@@ -73,7 +79,7 @@ export function useCarry() {
       const overArea = legalAreaNear(x, y, carry.legal);
       // Only the hovered tile is state: the token itself moves without re-rendering the board.
       const overTile = overArea ? tileAt(x, y, overArea) : "";
-      setHeld((current) => current?.overArea === overArea && current.overTile === overTile ? current : { face: carry.face, color: carry.color, legal: carry.legal, overArea, overTile });
+      setHeld((current) => current?.overArea === overArea && current.overTile === overTile ? current : { face: carry.face, color: carry.color, legal: carry.legal, overArea, overTile, note: overArea ? carry.note?.(overArea) : undefined });
     };
     const finish = (next: PointerEvent) => {
       if (next.pointerId !== start.id) return;
@@ -119,7 +125,7 @@ export function useCarry() {
     </div>
   );
 
-  return { lift, ghost, overArea: held?.overArea ?? "", overTile: held?.overTile ?? "", legal: held?.legal };
+  return { lift, ghost, overArea: held?.overArea ?? "", overTile: held?.overTile ?? "", note: held?.note, legal: held?.legal };
 }
 
 /** The browser fires a click after a drag; the drop has already been handled. */

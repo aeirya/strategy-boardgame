@@ -27,7 +27,8 @@ The engine calls these entries **player keys**. A bundle may present them with a
 
 ## `map.json`
 
-Defines terrain styles, areas, and the editable hex grid.
+Defines terrain styles, areas, and the editable hex grid. A terrain texture is one of `snow`, `ice`, `sand`, `peaks`,
+`grass`, `steppe`, `forest`, `marsh`, `rock`, `field`, `paving`, `wave` or `none`.
 
 With the default `"adjacencyMode": "grid"`, the compiler derives two-way area adjacency from touching hexes and verifies that each area occupies one connected group of cells.
 

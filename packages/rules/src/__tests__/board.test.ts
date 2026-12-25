@@ -12,4 +12,11 @@ describe("board data integrity", () => {
     }
     expect(issues).toEqual([]);
   });
+
+  it("puts a march that scores nothing beside each split home territory", () => {
+    for (const [home, march] of [["adurGate", "adurMarch"], ["wahramHold", "wahramMarch"], ["tishtarTower", "tishtarMarch"], ["anahidGarden", "anahidMarch"]]) {
+      expect(placeholderAreas[home].adjacent).toContain(march);
+      expect(placeholderAreas[march]).toMatchObject({ objective: 0, resourceSites: 0, capacity: 0, type: "land" });
+    }
+  });
 });

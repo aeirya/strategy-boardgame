@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState, decide, getLegalAdvanceActions, getLegalOrderPlacements, getLegalDisruptActions, hasAnyLegalAction, reduceEvents } from "../engine.js";
+import { createInitialState, decide, previewBattle, getLegalAdvanceActions, getLegalOrderPlacements, getLegalDisruptActions, hasAnyLegalAction, reduceEvents } from "../engine.js";
 import type { Command, GameState, PlayerKey, Order } from "../types.js";
 
 const players: Array<[string, PlayerKey]> = [
@@ -116,6 +116,30 @@ describe("rules engine", () => {
     state = run(state, { type: "playCombatCard", playerId: "p2", cardId: "mihr-seer" });
     expect(state.control.crossroads).toBe("adur");
     expect(state.tracks.score.adur).toBeGreaterThanOrEqual(2);
+  });
+
+  it("gives a defender no bonus or penalty from an order other than defend", () => {
+    for (const waiting of [{ kind: "advance" }, { kind: "advance", special: true }, { kind: "support", special: true }] as Order[]) {
+      let state = startedGame();
+      state = {
+        ...state,
+        units: { ...state.units, whitePass: [{ playerKey: "adur", type: "cavalry" }], crossroads: [{ playerKey: "mihr", type: "infantry" }] },
+        orders: {}
+      };
+      state = placeAllOrders(state, {
+        adur: { kind: "advance", special: true },
+        mihr: waiting,
+        wahram: { kind: "advance" },
+        anahid: { kind: "advance" },
+        xwarrah: { kind: "advance" },
+        tishtar: { kind: "advance" }
+      });
+      state = run(state, { type: "revealOrders", playerId: "p1" });
+      const preview = previewBattle(state, "whitePass", "crossroads", ["cavalry"]);
+      state = run(state, { type: "advance", playerId: "p1", from: "whitePass", moves: [{ to: "crossroads", units: ["cavalry"] }] });
+      expect(state.combat?.defenderBaseStrength).toBe(1);
+      expect(preview).toEqual({ attacker: state.combat?.attackerBaseStrength, defender: 1 });
+    }
   });
 
   it("starts the combat fixture with enemies in neighboring areas", () => {
@@ -405,7 +429,7 @@ describe("rules engine", () => {
           { playerKey: "adur", type: "cavalry" },
           { playerKey: "adur", type: "artillery" }
         ],
-        tishtarTower: [{ playerKey: "adur", type: "infantry" }],
+        adurMarch: [{ playerKey: "adur", type: "infantry" }],
         whitePass: []
       },
       orders: { adurGate: { kind: "advance" } }
@@ -416,13 +440,13 @@ describe("rules engine", () => {
       playerId: "p1",
       from: "adurGate",
       moves: [
-        { to: "tishtarTower", units: ["infantry"] },
+        { to: "adurMarch", units: ["infantry"] },
         { to: "whitePass", units: ["cavalry"] }
       ]
     });
 
     expect(state.units.adurGate).toEqual([{ playerKey: "adur", type: "artillery" }]);
-    expect(state.units.tishtarTower.filter((unit) => unit.playerKey === "adur")).toHaveLength(2);
+    expect(state.units.adurMarch.filter((unit) => unit.playerKey === "adur")).toHaveLength(2);
     expect(state.units.whitePass).toEqual([{ playerKey: "adur", type: "cavalry" }]);
   });
 
@@ -454,12 +478,12 @@ describe("rules engine", () => {
       units: {
         ...startedGame().units,
         adurGate: [{ playerKey: "adur" as const, type: "infantry" as const }],
-        tishtarTower: [{ playerKey: "adur" as const, type: "infantry" as const }]
+        adurMarch: [{ playerKey: "adur" as const, type: "infantry" as const }]
       },
       orders: { adurGate: { kind: "advance" as const } }
     };
 
-    expect(getLegalAdvanceActions(state, "p1").find((action) => action.from === "adurGate")?.destinations).toContain("tishtarTower");
+    expect(getLegalAdvanceActions(state, "p1").find((action) => action.from === "adurGate")?.destinations).toContain("adurMarch");
   });
 
   it("rejects a split advance that enters more than one enemy-occupied area", () => {
@@ -471,7 +495,7 @@ describe("rules engine", () => {
       units: {
         ...base.units,
         adurGate: [{ playerKey: "adur", type: "infantry" }, { playerKey: "adur", type: "cavalry" }],
-        tishtarTower: [{ playerKey: "mihr", type: "infantry" }],
+        adurMarch: [{ playerKey: "mihr", type: "infantry" }],
         whitePass: [{ playerKey: "wahram", type: "infantry" }]
       },
       orders: { adurGate: { kind: "advance" } }
@@ -482,7 +506,7 @@ describe("rules engine", () => {
       playerId: "p1",
       from: "adurGate",
       moves: [
-        { to: "tishtarTower", units: ["infantry"] },
+        { to: "adurMarch", units: ["infantry"] },
         { to: "whitePass", units: ["cavalry"] }
       ]
     })).toThrow(/only one enemy/i);

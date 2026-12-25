@@ -39,7 +39,7 @@ const areaIds = unique(map.areas.map((area) => area.id), "area");
 const cardIds = unique(players.flatMap((player) => player.cards?.map((card) => card.id) ?? []), "card");
 const areaById = new Map(map.areas.map((area) => [area.id, area]));
 const terrainIds = unique((map.terrains ?? []).map((terrain) => terrain.id), "terrain");
-const textureIds = new Set(["snow", "grass", "rock", "field", "sand", "wave", "none"]);
+const textureIds = new Set(["snow", "ice", "sand", "peaks", "grass", "steppe", "forest", "marsh", "rock", "field", "paving", "wave", "none"]);
 if (terrainIds.size === 0) fail("map.json must contain editable terrain definitions.");
 for (const terrain of map.terrains) {
   if (!terrain.color || typeof terrain.color !== "string") fail(`terrain ${terrain.id} needs a color.`);

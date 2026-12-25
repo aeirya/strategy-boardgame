@@ -1,12 +1,13 @@
 import { getGameMode, getGameModeEntries, getLegalGatherActions, getLegalAdvanceActions, getLegalOrderPlacements, getLegalDisruptActions, playerTheme, gameBundle, specialOrderLimit, standardGameModeId, type Command, type GameState, type PlayerKey, type Order, type Unit } from "@tabletop/rules";
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useState } from "react";
-import { canUseOrder, commitHistory, createHistory, cycleOrder, familyForShortcut, flipOrder, moveOrder, ordersEqual, placeOrder, redoHistory, removeOrder, undoHistory, type DraftHistory } from "./planningOrders";
+import { availableOrder, canUseOrder, commitHistory, createHistory, cycleOrder, familyForShortcut, flipOrder, moveOrder, ordersEqual, placeOrder, redoHistory, removeOrder, undoHistory, type DraftHistory } from "./planningOrders";
 import type { MapPoint } from "./visualMap";
 import { GameTopbar } from "./GameTopbar";
 import { Board, loadRegionNameMode, showRegionNamesStorageKey, type RegionNameMode } from "./Board";
 import { CombatOverlay } from "./CombatOverlay";
 import { BoardRail } from "./BoardRail";
+import { orderLabel } from "./labels";
 import { loadBoardStyle, saveBoardStyle, type BoardStyle } from "./boardStyle";
 import { emptyPlacement, unitPlaceKey, type Placement } from "./placement";
 import { KeyPanel } from "./KeyPanel";
@@ -67,6 +68,13 @@ function App() {
   const [mapEditorDraft, setMapEditorDraft] = useState(loadMapEditorDraft);
   const [warning, setWarning] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [focusPlayer, setFocusPlayer] = useState<PlayerKey | null>(null);
+  useEffect(() => {
+    if (!focusPlayer) return;
+    const clear = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") setFocusPlayer(null); };
+    window.addEventListener("keydown", clear);
+    return () => window.removeEventListener("keydown", clear);
+  }, [focusPlayer]);
   const [boardStyle, setBoardStyle] = useState(loadBoardStyle);
   const [placement, setPlacement] = useState<Placement>(() => loadPlacement(savedSession?.gameId));
   const me = state?.players.find((player) => player.id === playerId);
@@ -355,11 +363,18 @@ function App() {
     placeOrder: placeLocalOrder,
     moveOrder: moveLocalOrder,
     removeOrder: removeLocalOrder,
+    settleOrder: chooseOrderTile,
     arrangeUnits: (areaId, unit, tiles) => updatePlacement((current) => {
       const key = unitPlaceKey(areaId, unit);
       return { ...current, units: { ...current.units, [key]: tiles(current.units[key] ?? []).slice(0, 8) } };
     }),
     submit: (command) => void submit(command),
+    orderByDrag: (areaId, order) => {
+      if (!me || !effectiveState) return;
+      const side = availableOrder(localOrders, order, specialOrderLimit(effectiveState, me.playerKey), areaId);
+      if (side) placeLocalOrder(areaId, side);
+      else reject(`No ${orderLabel(order.kind).toLowerCase()} token is left.`);
+    },
     reject
   });
 
@@ -446,8 +461,8 @@ function App() {
   }
 
   function moveLocalOrder(from: string, to: string, position?: MapPoint) {
-    if (from === to) return;
     chooseOrderTile(to, position);
+    if (from === to) return;
     setDraftHistory((history) => commitHistory(history, moveOrder(history.present, from, to, position)));
     setSelectedArea(to);
   }
@@ -661,6 +676,8 @@ function App() {
           hash={hash}
           me={me}
           state={effectiveState}
+          focusPlayer={focusPlayer}
+          onFocusPlayer={setFocusPlayer}
           onBotEnabledChange={setBotEnabled}
           onLeave={() => {
             if (effectiveState.winner || window.confirm("Leave this game? You will not be able to rejoin it.")) leaveGame();
@@ -705,6 +722,15 @@ function App() {
                 onFlipLocalOrder={flipLocalOrder}
                 carryLegal={carry.legal}
                 carryTile={carry.overTile}
+                carryNote={carry.note}
+                focusPlayer={focusPlayer}
+                onDigIn={(areaId) => {
+                  if (!me || !myTurn || !effectiveState || effectiveState.phase !== "planning") return;
+                  if (localOrders[areaId]) return flipLocalOrder(areaId);
+                  const side = availableOrder(localOrders, { kind: "defend" }, specialOrderLimit(effectiveState, me.playerKey), areaId);
+                  if (side) placeLocalOrder(areaId, side);
+                  else reject("No defend token is left.");
+                }}
                 boardStyle={boardStyle}
                 onBoardStyleChange={changeBoardStyle}
                 placement={placement}
@@ -733,6 +759,8 @@ function App() {
               )}
               {!effectiveState.combat && <GameOver state={effectiveState} me={me} onNewGame={leaveGame} />}
               {gameStarted && <BoardRail
+                carryLegal={carry.legal}
+                carryOver={carry.overArea}
                 interaction={interaction}
                 localOrders={localOrders}
                 state={effectiveState}
