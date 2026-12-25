@@ -105,7 +105,7 @@ export function CombatOverlay({ combat, me, state, onSubmit }: {
       ) : committed || !involved ? (
         <button className="combat-collapsed-bar" style={drawerBounds} onClick={() => setExpanded((value) => !value)}>
           <PlayerKeyBadge playerKey={me.playerKey} />
-          <span><strong>{committed ? "Card chosen" : status}</strong><small>{opponentCommitted ? "Opponent ready" : "Opponent choosing…"}</small></span>
+          <span><strong>{committed ? "Card chosen" : status}</strong><small>{!involved ? `${combat.committedPlayerKeys.length} of 2 cards down` : opponentCommitted ? "Opponent ready" : "Opponent choosing…"}</small></span>
           <b>{expanded ? "Hide" : "Show"}</b>
         </button>
       ) : (

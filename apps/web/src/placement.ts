@@ -46,3 +46,14 @@ export function tileCenter(points: string): MapPoint {
   const pairs = points.trim().split(/\s+/).map((pair) => pair.split(",").map(Number));
   return [pairs.reduce((sum, [x]) => sum + x, 0) / pairs.length, pairs.reduce((sum, [, y]) => sum + y, 0) / pairs.length];
 }
+
+/**
+ * Where an order token rests unless the player moves it: the preferred tile, or, if that would
+ * hide the icons under the name, the nearest tile that keeps them in view.
+ */
+export function clearOfIcons(preferred: MapPoint, label: MapPoint, tiles: MapPoint[]): MapPoint {
+  const clear = ([x, y]: MapPoint) => Math.abs(x - label[0]) >= 60 || Math.abs(y - label[1] - 25) >= 48;
+  if (clear(preferred)) return preferred;
+  const distance = ([x, y]: MapPoint) => Math.hypot(x - label[0], y - label[1]);
+  return tiles.filter(clear).sort((a, b) => distance(a) - distance(b))[0] ?? preferred;
+}

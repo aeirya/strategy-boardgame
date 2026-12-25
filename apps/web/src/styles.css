@@ -1013,7 +1013,6 @@ label {
 }
 
 .territory.dimmed {
-  pointer-events: none;
 }
 
 .territory.dimmed .territory-tile,

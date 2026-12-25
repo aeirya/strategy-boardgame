@@ -2,7 +2,9 @@ import { gameBundle } from "@tabletop/rules";
 
 export type MapPoint = [number, number];
 export type MapTerrain = string;
-export type TerrainTheme = { color: string; texture: "snow" | "grass" | "rock" | "field" | "sand" | "wave" | "none"; areaType: "land" | "sea" };
+export type TerrainTexture = "snow" | "ice" | "sand" | "peaks" | "grass" | "steppe" | "forest" | "marsh" | "rock" | "field" | "paving" | "wave" | "none";
+export const terrainName = (terrain: MapTerrain) => terrain.charAt(0).toUpperCase() + terrain.slice(1);
+export type TerrainTheme = { color: string; texture: TerrainTexture; areaType: "land" | "sea" };
 
 export type HexTile = {
   key: string;

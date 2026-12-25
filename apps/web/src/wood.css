@@ -291,7 +291,8 @@ button.order-well.special { box-shadow: 0 0 0 3px #e8bd5a, inset 0 3px 7px rgba(
 }
 
 /* The whole map stays readable: territories you cannot act on are only a little quieter. */
-.territory.dimmed .territory-tile, .territory.dimmed .terrain-texture { opacity: 0.72; }
+.territory.dimmed .territory-tile { opacity: 0.72; }
+.territory.dimmed .terrain-texture { opacity: 0.36; }
 .territory.dimmed .territory-border { opacity: 0.6; }
 .order-anchor-disc { opacity: 0.95; stroke-width: 3.5; }
 .order-anchor-marker text { font-size: 20px; }
@@ -300,6 +301,8 @@ button.order-well.special { box-shadow: 0 0 0 3px #e8bd5a, inset 0 3px 7px rgba(
 /* Upright screens: keep the camera button off the seal and fit every chip in the top bar. */
 @media (max-aspect-ratio: 1/1) {
   body:has(main.game-started) .board-view-toggle { top: 54px; bottom: auto; left: 14px; right: auto; }
+  /* The territory name sits beside that button, not under it. */
+  main.game-started .board-topbar > div:first-child { margin-left: 44px; }
 }
 @media (max-width: 520px) {
   main.game-started .game-topbar-status { gap: 4px; }
@@ -342,3 +345,60 @@ button.order-well.special { box-shadow: 0 0 0 3px #e8bd5a, inset 0 3px 7px rgba(
 .board-engine:not(.lines-full) .territory:is(.actionable, .targetable, .advance-destination, .drag-legal, .selected) .region-outline { stroke: #ffe29a; stroke-width: 6; }
 .board-engine:not(.lines-full) .territory.combat-target .region-outline { stroke: #ff8a63; stroke-width: 7; }
 .board-engine:not(.lines-full) .territory.drop-target .region-outline { stroke: #fff8dc; stroke-width: 8; }
+
+/* ── Whose land is whose, and holdings at a glance. ─────────────────── */
+.owner-tint { fill: var(--owner); opacity: 0.34; stroke: none; pointer-events: none; }
+.owner-edge { stroke: var(--owner); stroke-width: 6; stroke-linecap: round; pointer-events: none; }
+.board-engine.owners-border .owner-tint, .board-engine.owners-off .owner-tint, .board-engine.owners-off .owner-edge { display: none; }
+.board-engine.focusing .territory:not(.focus-owned) { filter: brightness(0.5) saturate(0.6); }
+.board-engine.focusing .territory.focus-owned .owner-tint { display: inline; opacity: 0.55; }
+.board-engine.focusing .territory.focus-owned .owner-edge { display: inline; stroke-width: 9; }
+.board-engine.focusing .unit-token:not(.focus-owned) { opacity: 0.3; }
+button.hud-player { border: 0; background: none; color: inherit; cursor: pointer; }
+button.hud-player.focused { background: color-mix(in srgb, var(--playerKey) 40%, transparent); box-shadow: 0 0 0 2px var(--playerKey); }
+.hud-player > small { color: #d9c59a; font-size: 9px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.order-well.drop-slot { outline: 2px dashed #ffe29a; outline-offset: 2px; }
+.order-well.drop-target { outline-style: solid; outline-width: 4px; transform: translateY(-4px); }
+.hud-player { grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 3px; align-items: center; }
+.hud-player > b { grid-row: 1 / 3; }
+.hud-player > small { font-size: 10px; }
+@media (max-width: 700px) {
+  .hud-player { grid-template-columns: auto; }
+  .hud-player > b { grid-row: auto; }
+  .hud-player > small { display: none; }
+}
+
+/* ── Battle and order menu in the same wood and brass as the table. ──── */
+.combat-status-strip { border: 2px solid #7a4d28; background: linear-gradient(#3b2415, #21140b); color: #f4e7d0; }
+.combat-hand-drawer, .combat-reveal { border: 3px solid #8a5a2f; border-radius: 18px 18px 0 0; background: linear-gradient(rgba(91, 55, 29, 0.97), rgba(52, 31, 17, 0.98)); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45); }
+.combat-collapsed-bar, .combat-result { border: 2px solid #8a5a2f; background: linear-gradient(#4a2d18, #2c1b0e); color: #f4e7d0; }
+.combat-card { border: 2px solid #7a4d28; border-radius: 12px; background: linear-gradient(#f6e2b8, #c29a5e); color: #2c1b0e; }
+.combat-card strong, .combat-card small, .combat-card .card-sigil { color: #2c1b0e; }
+.combat-card .card-art { border: 1px solid rgba(60, 35, 15, 0.45); border-radius: 8px; background: radial-gradient(circle, color-mix(in srgb, var(--playerKey-color) 55%, #f6e2b8), color-mix(in srgb, var(--playerKey-color) 75%, #2a1a10)); }
+.combat-card.selected { box-shadow: 0 0 0 4px #ffe29a, 0 14px 26px rgba(0, 0, 0, 0.5); }
+.radial-menu-backdrop { fill: rgba(62, 38, 20, 0.92); stroke: #c9a066; stroke-width: 4; }
+.radial-order-action circle, .radial-close circle { fill: url(#boxwood); stroke: #6a4426; stroke-width: 2.5; }
+.radial-order-action .order-icon, .radial-order-action .order-icon * { stroke: #2c1b0e; }
+.radial-order-action text, .radial-close text { fill: #2c1b0e; }
+.radial-order-action.current circle { stroke: #ffe29a; stroke-width: 5; }
+/* Narrow windows drop the counts, except for the player being looked at. */
+@media (max-width: 700px) { .hud-player.focused > small { display: block; } }
+/* The fanned end cards tilt outwards; leave room so they can be scrolled fully into view. */
+.combat-hand { padding-inline: 46px; scroll-padding-inline: 46px; }
+button.piece-choice.drop-slot { outline: 2px dashed #ffe29a; outline-offset: 2px; }
+button.piece-choice.drop-target { outline-style: solid; outline-width: 4px; transform: translateY(-3px); }
+.area-name { display: flex; align-items: center; gap: 7px; }
+.drop-hint { display: inline-flex; flex: none; align-items: center; gap: 4px; font-style: normal; }
+.drop-hint svg { width: 17px; height: 17px; fill: none; stroke: #ffe29a; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.drop-hint small { color: #ffe29a; font-size: 12px; white-space: nowrap; }
+.drop-hint.missing { opacity: 0.4; }
+
+/* Ground: painted art, landmarks and height. */
+.ground-painted .territory.land .terrain-texture { opacity: 0.8; }
+.ground-painted .territory.land.dimmed .terrain-texture { opacity: 0.55; }
+.landmark { pointer-events: none; }
+.landmark-shade { fill: rgba(20, 12, 5, 0.35); }
+.territory.dimmed .landmark { opacity: 0.8; }
+.territory-side { fill: #3a2614; stroke: #241709; stroke-width: 3; transform: translateY(9px); pointer-events: none; }
+.territory.raised { filter: drop-shadow(0 7px 5px rgba(10, 6, 2, 0.6)); }
+.bank-shadow { stroke: rgba(8, 5, 2, 0.5); stroke-width: 9; stroke-linecap: round; pointer-events: none; }

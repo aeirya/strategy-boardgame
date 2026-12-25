@@ -4,12 +4,16 @@ export const boardStyleOptions = {
   highlight: { label: "Highlight", choices: { fill: "Lit tiles", outline: "Outline only" } },
   castles: { label: "Castles", choices: { castle: "Battlements", roofs: "Roofs", shapes: "Shapes" } },
   units: { label: "Unit icons", choices: { figures: "Figures", shapes: "Shapes" } },
-  pieces: { label: "Pieces", choices: { hex: "Fill the tile", disc: "Round" } }
+  pieces: { label: "Pieces", choices: { inset: "Inside the tile", fill: "Fill the tile", disc: "Round" } },
+  owners: { label: "Owned land", choices: { tint: "Tint and border", border: "Border only", off: "Unmarked" } },
+  ground: { label: "Ground", choices: { painted: "Painted", grain: "Soft grain" } },
+  landmarks: { label: "Landmarks", choices: { on: "Shown", off: "Hidden" } },
+  height: { label: "Height", choices: { on: "Raised and sunk", off: "Flat" } }
 } as const;
 
 export type BoardStyle = { [K in keyof typeof boardStyleOptions]: keyof (typeof boardStyleOptions)[K]["choices"] };
 
-export const defaultBoardStyle: BoardStyle = { tileLines: "faint", highlight: "fill", castles: "castle", units: "figures", pieces: "hex" };
+export const defaultBoardStyle: BoardStyle = { tileLines: "faint", highlight: "fill", castles: "castle", units: "figures", pieces: "inset", owners: "tint", ground: "painted", landmarks: "on", height: "on" };
 
 const storageKey = "tabletop-board-style";
 

@@ -12,45 +12,57 @@
   },
   "terrains": [
     {
+      "id": "ice",
+      "color": "#b9d6e2",
+      "texture": "ice",
+      "areaType": "land"
+    },
+    {
       "id": "mountain",
-      "color": "#8fa3ad",
-      "texture": "snow",
+      "color": "#7c828c",
+      "texture": "peaks",
       "areaType": "land"
     },
     {
       "id": "sunlands",
-      "color": "#a36f56",
-      "texture": "rock",
+      "color": "#cf9d55",
+      "texture": "sand",
       "areaType": "land"
     },
     {
       "id": "riverlands",
-      "color": "#5f8b81",
-      "texture": "grass",
+      "color": "#47877f",
+      "texture": "marsh",
       "areaType": "land"
     },
     {
       "id": "gardens",
-      "color": "#56765a",
+      "color": "#6f8f45",
       "texture": "grass",
       "areaType": "land"
     },
     {
+      "id": "forest",
+      "color": "#2e5434",
+      "texture": "forest",
+      "areaType": "land"
+    },
+    {
       "id": "plateau",
-      "color": "#817567",
+      "color": "#996a4e",
       "texture": "rock",
       "areaType": "land"
     },
     {
       "id": "steppe",
-      "color": "#716782",
-      "texture": "field",
+      "color": "#aa9a45",
+      "texture": "steppe",
       "areaType": "land"
     },
     {
       "id": "crossroads",
-      "color": "#8b846b",
-      "texture": "field",
+      "color": "#8d857a",
+      "texture": "paving",
       "areaType": "land"
     },
     {
@@ -82,6 +94,16 @@
       "terrain": "mountain"
     },
     {
+      "id": "adurMarch",
+      "name": "Marches of Ādur",
+      "shortName": "Ādur March",
+      "type": "land",
+      "objective": 0,
+      "resourceSites": 0,
+      "capacity": 0,
+      "terrain": "mountain"
+    },
+    {
       "id": "whitePass",
       "name": "White Pass",
       "shortName": "White Pass",
@@ -89,7 +111,7 @@
       "objective": 1,
       "resourceSites": 1,
       "capacity": 1,
-      "terrain": "mountain"
+      "terrain": "ice"
     },
     {
       "id": "northernSea",
@@ -142,6 +164,16 @@
       "terrain": "riverlands"
     },
     {
+      "id": "wahramMarch",
+      "name": "Marches of Wahrām",
+      "shortName": "Wahrām March",
+      "type": "land",
+      "objective": 0,
+      "resourceSites": 0,
+      "capacity": 0,
+      "terrain": "riverlands"
+    },
+    {
       "id": "redRoad",
       "name": "Red Road",
       "shortName": "Red Road",
@@ -172,6 +204,16 @@
       "terrain": "gardens"
     },
     {
+      "id": "anahidMarch",
+      "name": "Marches of Anāhīd",
+      "shortName": "Anāhīd March",
+      "type": "land",
+      "objective": 0,
+      "resourceSites": 0,
+      "capacity": 0,
+      "terrain": "gardens"
+    },
+    {
       "id": "riverGardens",
       "name": "River Gardens",
       "shortName": "River Gardens",
@@ -179,7 +221,7 @@
       "objective": 1,
       "resourceSites": 1,
       "capacity": 0,
-      "terrain": "gardens"
+      "terrain": "forest"
     },
     {
       "id": "southernSea",
@@ -229,6 +271,16 @@
       "objective": 2,
       "resourceSites": 1,
       "capacity": 1,
+      "terrain": "steppe"
+    },
+    {
+      "id": "tishtarMarch",
+      "name": "Marches of Tištar",
+      "shortName": "Tištar March",
+      "type": "land",
+      "objective": 0,
+      "resourceSites": 0,
+      "capacity": 0,
       "terrain": "steppe"
     },
     {
@@ -305,9 +357,9 @@
       "easternSea"
     ],
     [
-      "adurGate",
-      "adurGate",
-      "adurGate",
+      "adurMarch",
+      "adurMarch",
+      "adurMarch",
       "whitePass",
       "whitePass",
       "whitePass",
@@ -316,15 +368,15 @@
       "covenantFields",
       "redRoad",
       "redRoad",
-      "wahramHold",
-      "wahramHold",
-      "wahramHold",
+      "wahramMarch",
+      "wahramMarch",
+      "wahramMarch",
       "easternSea"
     ],
     [
-      "adurGate",
-      "adurGate",
-      "adurGate",
+      "adurMarch",
+      "adurMarch",
+      "adurMarch",
       "whitePass",
       "whitePass",
       "whitePass",
@@ -334,13 +386,13 @@
       "redRoad",
       "redRoad",
       "redRoad",
-      "wahramHold",
-      "wahramHold",
-      "wahramHold"
+      "wahramMarch",
+      "wahramMarch",
+      "wahramMarch"
     ],
     [
-      "adurGate",
-      "adurGate",
+      "adurMarch",
+      "adurMarch",
       "whitePass",
       "whitePass",
       "whitePass",
@@ -351,14 +403,14 @@
       "redRoad",
       "redRoad",
       "redRoad",
-      "wahramHold",
-      "wahramHold",
-      "wahramHold"
+      "wahramMarch",
+      "wahramMarch",
+      "wahramMarch"
     ],
     [
-      "tishtarTower",
-      "tishtarTower",
-      "tishtarTower",
+      "tishtarMarch",
+      "tishtarMarch",
+      "tishtarMarch",
       "starSteppe",
       "starSteppe",
       "starSteppe",
@@ -369,13 +421,13 @@
       "riverGardens",
       "riverGardens",
       "riverGardens",
-      "anahidGarden",
-      "anahidGarden"
+      "anahidMarch",
+      "anahidMarch"
     ],
     [
-      "tishtarTower",
-      "tishtarTower",
-      "tishtarTower",
+      "tishtarMarch",
+      "tishtarMarch",
+      "tishtarMarch",
       "starSteppe",
       "starSteppe",
       "starSteppe",
@@ -385,15 +437,15 @@
       "riverGardens",
       "riverGardens",
       "riverGardens",
-      "anahidGarden",
-      "anahidGarden",
-      "anahidGarden"
+      "anahidMarch",
+      "anahidMarch",
+      "anahidMarch"
     ],
     [
       "southwestSea",
-      "tishtarTower",
-      "tishtarTower",
-      "tishtarTower",
+      "tishtarMarch",
+      "tishtarMarch",
+      "tishtarMarch",
       "starSteppe",
       "starSteppe",
       "xwarrahSeat",
@@ -402,9 +454,9 @@
       "riverGardens",
       "riverGardens",
       "riverGardens",
-      "anahidGarden",
-      "anahidGarden",
-      "anahidGarden"
+      "anahidMarch",
+      "anahidMarch",
+      "anahidMarch"
     ],
     [
       "southwestSea",

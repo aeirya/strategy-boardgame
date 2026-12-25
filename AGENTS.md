@@ -218,6 +218,7 @@ If everything is green, say so plainly.
 - Interaction logic that can be pure (drafting orders, laying out pieces, matching moves) lives in its own function with a test.
 - Information removed from the screen must still be reachable: an icon with a label and tooltip, and an entry in the in-game key.
 - After an interface change, play through plan, march, recruit and one battle in a wide and a narrow window.
+- The `pnpm dev` game server does not reload rules or bundle changes. Restart it before testing them.
 
 ## Change decision heuristic
 

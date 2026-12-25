@@ -22,7 +22,7 @@ export type CardStyleDefinition = {
 export type TerrainDefinition = {
   id: string;
   color: string;
-  texture: "snow" | "grass" | "rock" | "field" | "sand" | "wave" | "none";
+  texture: "snow" | "ice" | "sand" | "peaks" | "grass" | "steppe" | "forest" | "marsh" | "rock" | "field" | "paving" | "wave" | "none";
   areaType: "land" | "sea";
 };
 

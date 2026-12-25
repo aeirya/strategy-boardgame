@@ -1,4 +1,4 @@
-import { gameBundle, playerTheme, type GameState } from "@tabletop/rules";
+import { gameBundle, playerTheme, type GameState, type PlayerKey } from "@tabletop/rules";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { HudIcon } from "./hudIcons";
 import { OrderIcon } from "./icons";
@@ -12,6 +12,8 @@ type GameTopbarProps = {
   hash: string;
   me?: GameState["players"][number];
   state: GameState;
+  focusPlayer: PlayerKey | null;
+  onFocusPlayer: (player: PlayerKey | null) => void;
   onBotEnabledChange: (enabled: boolean) => void;
   onLeave: () => void;
 };
@@ -21,7 +23,7 @@ const toolLinks = [
   { label: "Map editor", href: "#map-editor" }
 ] as const;
 
-export function GameTopbar({ botEnabled, drawerOpen, gameId, hash, me, state, onBotEnabledChange, onLeave, onToggleDrawer }: GameTopbarProps) {
+export function GameTopbar({ botEnabled, drawerOpen, focusPlayer, onFocusPlayer, gameId, hash, me, state, onBotEnabledChange, onLeave, onToggleDrawer }: GameTopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
@@ -74,11 +76,16 @@ export function GameTopbar({ botEnabled, drawerOpen, gameId, hash, me, state, on
             const score = state.tracks.score[player.playerKey];
             const acting = state.pending?.playerKey === player.playerKey;
             const summary = `${theme.label}${player === me ? " (you)" : ""}: ${score} of ${state.scoreTarget}${acting ? ", to act" : ""}${state.winner === player.playerKey ? ", winner" : ""}`;
+            const lands = Object.values(state.control).filter((key) => key === player.playerKey).length;
+            const units = Object.values(state.units).flat().filter((unit) => unit.playerKey === player.playerKey).length;
+            const focused = focusPlayer === player.playerKey;
+            const holdings = `${summary}. Holds ${lands} territories with ${units} units. Press to show them on the map.`;
             return (
-              <span key={player.id} className={`hud-player ${acting ? "acting" : ""} ${player === me ? "me" : ""}`} style={{ "--playerKey": theme.color } as CSSProperties} role="img" aria-label={summary} title={summary}>
+              <button type="button" key={player.id} className={`hud-player ${acting ? "acting" : ""} ${player === me ? "me" : ""} ${focused ? "focused" : ""}`} style={{ "--playerKey": theme.color } as CSSProperties} aria-label={holdings} title={holdings} aria-pressed={focused} onClick={() => onFocusPlayer(focused ? null : player.playerKey)}>
                 <b>{state.winner === player.playerKey ? <HudIcon name="crown" /> : theme.sigil}</b>
                 <span className="hud-pips">{Array.from({ length: state.scoreTarget }, (_, index) => <i key={index} className={index < score ? "won" : ""} />)}</span>
-              </span>
+                <small aria-hidden="true">⬢{lands} ♟{units}</small>
+              </button>
             );
           })}
         </div>

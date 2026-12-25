@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canUseOrder, commitHistory, createHistory, cycleOrder, moveOrder, placeOrder, redoHistory, removeOrder, undoHistory } from "./planningOrders";
+import type { GameState, Unit } from "@tabletop/rules";
+import { availableOrder, canUseOrder, commitHistory, createHistory, cycleOrder, moveOrder, orderKindForUnitDrag, placeOrder, redoHistory, removeOrder, undoHistory } from "./planningOrders";
 
 describe("planning order drafts", () => {
   it("cycles variants only when inventory and special allowance permit it", () => {
@@ -30,5 +31,32 @@ describe("planning order drafts", () => {
     expect(history.present.orders).toEqual({ b: { kind: "defend" } });
     history = redoHistory(history);
     expect(history.present.orders).toEqual({});
+  });
+});
+
+describe("ordering by dragging a unit", () => {
+  const state = {
+    areas: {
+      home: { adjacent: ["ally", "empty", "water"], type: "land" },
+      ally: { adjacent: ["home"], type: "land" },
+      empty: { adjacent: ["home"], type: "land" },
+      far: { adjacent: [], type: "land" },
+      water: { adjacent: ["home"], type: "sea" }
+    },
+    units: { ally: [{ playerKey: "a", type: "infantry" }] }
+  } as unknown as GameState;
+  const unit = { playerKey: "a", type: "infantry" } as Unit;
+
+  it("supports a friendly neighbour and marches elsewhere it can reach", () => {
+    expect(orderKindForUnitDrag(state, unit, "home", "ally")).toBe("support");
+    expect(orderKindForUnitDrag(state, unit, "home", "empty")).toBe("advance");
+    expect(orderKindForUnitDrag(state, unit, "home", "water")).toBeNull();
+    expect(orderKindForUnitDrag(state, unit, "home", "far")).toBeNull();
+  });
+
+  it("turns the token over when the wanted side is used up", () => {
+    const used = { x: { kind: "defend" as const }, y: { kind: "defend" as const } };
+    expect(availableOrder(used, { kind: "defend" }, 1)).toEqual({ kind: "defend", special: true });
+    expect(availableOrder(used, { kind: "defend" }, 0)).toBeNull();
   });
 });

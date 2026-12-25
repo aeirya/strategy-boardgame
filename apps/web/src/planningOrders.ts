@@ -1,4 +1,4 @@
-import type { Order, OrderKind } from "@tabletop/rules";
+import type { GameState, Order, OrderKind, Unit } from "@tabletop/rules";
 import { selectedMode } from "./gameMode";
 
 export type OrderVariant = {
@@ -148,4 +148,23 @@ export function redoHistory(history: DraftHistory): DraftHistory {
   const [present, ...future] = history.future;
   if (!present) return history;
   return { past: [...history.past, history.present].slice(-30), present, future };
+}
+
+/**
+ * What dragging a unit from its territory to another one asks for while planning:
+ * onto its own side's units it backs them up, anywhere else it can reach it marches.
+ */
+export function orderKindForUnitDrag(state: GameState, unit: Unit, from: string, to: string): OrderKind | null {
+  const source = state.areas[from];
+  const target = state.areas[to];
+  if (!source || !target || !source.adjacent.includes(to)) return null;
+  const friendly = (state.units[to] ?? []).some((other) => other.playerKey === unit.playerKey);
+  if (friendly) return "support";
+  const fits = unit.type === "fleet" ? target.type === "sea" : target.type !== "sea";
+  return fits ? "advance" : null;
+}
+
+/** The side of a token to set down: the one asked for, else whichever side of that kind is left. */
+export function availableOrder(orders: PlanningDraft, order: Order, specialLimit: number, excludingArea?: string): Order | null {
+  return [order, flipOrder(order)].find((side) => canUseOrder(orders, side, specialLimit, excludingArea)) ?? null;
 }

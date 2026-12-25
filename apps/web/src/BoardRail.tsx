@@ -5,7 +5,8 @@ import { HudIcon, type HudIconName } from "./hudIcons";
 import { UnitIcon } from "./icons";
 import { advanceDraftsToCommand, currentAdvanceMoves, getOwnOccupiedAreas, isAdvanceInteraction, isUnitAssignedToAdvance, isUnitSelected, toggleSelectedUnit, type InteractionMode } from "./interaction";
 import { orderLabel, unitLabel } from "./labels";
-import { orderFace } from "./useTokenHandling";
+import { orderFace, orderSlot } from "./useTokenHandling";
+import { orderEffects } from "./KeyPanel";
 import { countOrder, orderFamilies, ordersEqual, type OrderVariant } from "./planningOrders";
 import { isMuted, playSound, setMuted } from "./sound";
 
@@ -18,6 +19,9 @@ type BoardRailProps = {
   warning: string;
   canUndo: boolean;
   canRedo: boolean;
+  /** Where the carried piece may go, and what it is over. */
+  carryLegal?: string[];
+  carryOver: string;
   onInteraction: (mode: InteractionMode) => void;
   onSelectOrder: (order: Order | null) => void;
   onLiftOrder: (event: ReactPointerEvent, order: Order) => void;
@@ -138,7 +142,7 @@ function ToolButton({ icon, label, disabled, onClick }: { icon: HudIconName; lab
 }
 
 /** One two-sided token per order: double-click or right-click turns it over. */
-function OrderWells({ localOrders, state, playerId, selectedOrder, onSelectOrder, onLiftOrder }: BoardRailProps) {
+function OrderWells({ localOrders, state, playerId, selectedOrder, onSelectOrder, onLiftOrder, carryLegal, carryOver }: BoardRailProps) {
   const me = state.players.find((player) => player.id === playerId)!;
   const limit = specialOrderLimit(state, me.playerKey);
   const usedSpecial = Object.values(localOrders).filter((order) => order.special).length;
@@ -158,7 +162,7 @@ function OrderWells({ localOrders, state, playerId, selectedOrder, onSelectOrder
     const remaining = remainingOf(variant);
     const selected = ordersEqual(selectedOrder, order);
     const name = `${order.special ? "Special " : ""}${orderLabel(order.kind)}${variant.modifier ? ` ${variant.modifier}` : ""}`;
-    const help = `${name}: ${remaining} left${special ? ". Double-click or right-click to flip." : ""}`;
+    const help = `${name}, ${orderEffects[order.kind]}: ${remaining} left${special ? ". Double-click or right-click to flip." : ""}`;
 
     function flip() {
       const next = variant === plain ? special : plain;
@@ -174,11 +178,12 @@ function OrderWells({ localOrders, state, playerId, selectedOrder, onSelectOrder
     return (
       <button
         key={family.kind}
-        className={`order-well ${selected ? "selected" : ""} ${order.special ? "special" : ""} ${special ? "two-sided" : ""}`}
+        className={`order-well ${selected ? "selected" : ""} ${order.special ? "special" : ""} ${special ? "two-sided" : ""} ${carryLegal?.includes(orderSlot(order)) ? "drop-slot" : ""} ${carryOver === orderSlot(order) ? "drop-target" : ""}`}
         disabled={!family.variants.some(usable) && !selected}
         aria-pressed={selected}
         aria-label={help}
         title={help}
+        data-area={orderSlot(order)}
         onPointerDown={(event) => onLiftOrder(event, order)}
         onClick={() => onSelectOrder(selected ? null : order)}
         onDoubleClick={flip}
@@ -226,11 +231,12 @@ function MarchPieces({ interaction, state, onInteraction }: BoardRailProps) {
   );
 }
 
-function GatherPieces({ interaction, state, playerId, onInteraction, onSubmit }: BoardRailProps) {
+function GatherPieces({ interaction, state, playerId, carryLegal, carryOver, onInteraction, onSubmit }: BoardRailProps) {
   const actions = getLegalGatherActions(state, playerId);
   const areaId = interaction.type === "selectingGather" ? interaction.areaId : undefined;
   const action = actions.find((candidate) => candidate.area === areaId) ?? (actions.length === 1 ? actions[0] : undefined);
   const resource = gameBundle.ui.features.resource.toLowerCase();
+  const slot = (id: string) => `${carryLegal?.includes(id) ? "drop-slot" : ""} ${carryOver === id ? "drop-target" : ""}`;
   const act = (command: Command) => {
     playSound("drop");
     onSubmit(command);
@@ -243,11 +249,11 @@ function GatherPieces({ interaction, state, playerId, onInteraction, onSubmit }:
       {action && (
         <>
           <span className="march-note sr-only">{state.areas[action.area].name}</span>
-          <button className="piece-choice coin" aria-label={`Collect ${action.amount} ${resource}`} title={`Collect ${action.amount} ${resource}`} onClick={() => act({ type: "gather", playerId, area: action.area })}>
+          <button className={`piece-choice coin ${slot("slot:collect")}`} data-area="slot:collect" aria-label={`Collect ${action.amount} ${resource}`} title={`Collect ${action.amount} ${resource}`} onClick={() => act({ type: "gather", playerId, area: action.area })}>
             <HudIcon name="coin" />+{action.amount}
           </button>
           {action.recruits.map(({ unit, cost }) => (
-            <button key={unit} className="piece-choice" aria-label={`Recruit ${unitLabel(unit).toLowerCase()} for ${cost} ${resource}`} title={`Recruit ${unitLabel(unit).toLowerCase()} for ${cost} ${resource}`} onClick={() => act({ type: "gather", playerId, area: action.area, recruit: unit })}>
+            <button key={unit} className={`piece-choice ${slot(`slot:recruit:${unit}`)}`} data-area={`slot:recruit:${unit}`} aria-label={`Recruit ${unitLabel(unit).toLowerCase()} for ${cost} ${resource}`} title={`Recruit ${unitLabel(unit).toLowerCase()} for ${cost} ${resource}`} onClick={() => act({ type: "gather", playerId, area: action.area, recruit: unit })}>
               <svg viewBox="-16 -16 32 32" aria-hidden="true"><UnitIcon type={unit} /></svg>
               <HudIcon name="coin" />{cost}
             </button>
@@ -272,7 +278,7 @@ function railHint(state: GameState, playerId: string, interaction: InteractionMo
   if (state.phase === "planning") {
     if (fixedOrders(state, playerId)) return "The opening orders are set. Seal to begin.";
     const missing = getLegalOrderPlacements(state, playerId).filter((placement) => !localOrders[placement.area]).length;
-    return missing > 0 ? `Set a token on each of your territories: ${missing} to go. Drag one, or tap it and then the territory.` : "Every territory has a token. Drag to change them, or press the seal.";
+    return missing > 0 ? `${missing} to go. Drag a token to a territory, or drag a unit: onto a neighbour to march or support, onto a token for that order.` : "Every territory has a token. Drag to change them, or press the seal.";
   }
   if (state.phase === "disrupt") {
     if (interaction.type === "selectingDisruptTarget") return "Set it on an enemy token to break it.";
@@ -281,7 +287,7 @@ function railHint(state: GameState, playerId: string, interaction: InteractionMo
   if (state.phase === "advance") {
     if (!isAdvanceInteraction(interaction)) return "Drag a unit to march, or tap a territory to move its whole army.";
     if (interaction.moves.length > 0 && interaction.selectedUnits.length === 0) return "Press March to seal, or keep moving units.";
-    return "Drag to a lit territory, or tap one.";
+    return interaction.selectedUnits.length > 0 ? "Drag to a lit territory, or tap one." : "Drag a unit to march, or tap a territory to move its whole army.";
   }
-  return "Collect or recruit.";
+  return "Press the coin or a unit to recruit, or drag one of your pieces onto it.";
 }
